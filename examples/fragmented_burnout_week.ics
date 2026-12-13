@@ -1,0 +1,346 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//TimePrism//Synthetic Fixture Generator 1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Fragmented Burnout Calendar (Audit Demo)
+X-WR-TIMEZONE:America/New_York
+BEGIN:VEVENT
+UID:burn-daily-standup@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T093000
+DTEND;TZID=America/New_York:20260302T100000
+SUMMARY:Daily Cross-Team Status Standup
+DESCRIPTION:Join Zoom Meeting https://zoom.us/j/99012345678?pwd=DEMOPLACEHO
+ LDER01\nMeeting ID: 990 1234 5678\nPasscode: 482910
+LOCATION:https://zoom.us/j/99012345678?pwd=DEMOPLACEHOLDER01
+RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=10
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-midmorning-sync@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T104500
+DTEND;TZID=America/New_York:20260302T113000
+SUMMARY:Product Alignment Check-In
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=10
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:
+ priya.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED:mailto:liam
+ .ortiz@northstar.example
+ATTENDEE;CN="Elena Costa";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto
+ :elena.costa@northstar.example
+ATTENDEE;CN="Noah Brooks";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:noa
+ h.brooks@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-lunch-triage@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T120000
+DTEND;TZID=America/New_York:20260302T131500
+SUMMARY:Incident & Backlog Triage
+DESCRIPTION:Join Teams Meeting. Dial +1 555-234-5678 for urgent escalation.
+  Contact ops.lead@northstar.example.
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=MO,TU,TH,FR;COUNT=8
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-marathon-1@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T133000
+DTEND;TZID=America/New_York:20260302T143000
+SUMMARY:Q2 Roadmap Steering Committee
+LOCATION:Conference Room 4B -- Midtown HQ
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:
+ priya.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED:mailto:liam
+ .ortiz@northstar.example
+ATTENDEE;CN="Elena Costa";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto
+ :elena.costa@northstar.example
+ATTENDEE;CN="Noah Brooks";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:noa
+ h.brooks@northstar.example
+ATTENDEE;CN="Camille Laurent";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto
+ :camille.laurent@northstar.example
+ATTENDEE;CN="Marcus Reed";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:mar
+ cus.reed@northstar.example
+ATTENDEE;CN="Hana Kim";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:hana.k
+ im@northstar.example
+ATTENDEE;CN="Omar Diallo";ROLE=REQ-PARTICIPANT;PARTSTAT=TENTATIVE:mailto:om
+ ar.diallo@northstar.example
+ATTENDEE;CN="Tessa Grant";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:tes
+ sa.grant@northstar.example
+ATTENDEE;CN="Victor Silva";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailt
+ o:victor.silva@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-marathon-2@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T143000
+DTEND;TZID=America/New_York:20260302T153000
+SUMMARY:Customer Escalation War Room
+DESCRIPTION:Join Zoom https://zoom.us/j/99155501928?pwd=DEMOPLACEHOLDER02\n
+ Passcode: 774109
+LOCATION:Client Innovation Center -- Brooklyn Navy Yard
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:
+ priya.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED:mailto:liam
+ .ortiz@northstar.example
+ATTENDEE;CN="Elena Costa";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto
+ :elena.costa@northstar.example
+ATTENDEE;CN="Noah Brooks";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:noa
+ h.brooks@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-marathon-3@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T153000
+DTEND;TZID=America/New_York:20260302T163000
+SUMMARY:Architecture & Dependencies Sync
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-marathon-4@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T163000
+DTEND;TZID=America/New_York:20260302T171500
+SUMMARY:Vendor Integration Follow-Up
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-conflict-overlap@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T140000
+DTEND;TZID=America/New_York:20260302T150000
+SUMMARY:Executive KPI Review (Overlapping Invite)
+DESCRIPTION:Review weekly ARR, churn metrics, and hiring funnel updates wit
+ h leadership.
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-tue-thu-1@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260303T140000
+DTEND;TZID=America/New_York:20260303T144500
+SUMMARY:Design Critique & Handoff
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-tue-thu-2@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260303T153000
+DTEND;TZID=America/New_York:20260303T161500
+SUMMARY:Analytics Metrics Sync
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=4
+STATUS:TENTATIVE
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:
+ priya.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED:mailto:liam
+ .ortiz@northstar.example
+ATTENDEE;CN="Elena Costa";ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto
+ :elena.costa@northstar.example
+ATTENDEE;CN="Noah Brooks";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:noa
+ h.brooks@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-tue-thu-3@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260303T170000
+DTEND;TZID=America/New_York:20260303T174500
+SUMMARY:Growth Experiments Readout
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-early-emea@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260303T073000
+DTEND;TZID=America/New_York:20260303T083000
+SUMMARY:EMEA Partner Pipeline Review
+DESCRIPTION:Review Q2 EMEA partner commitments and contract handoffs.
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-late-apac@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260304T190000
+DTEND;TZID=America/New_York:20260304T200000
+SUMMARY:APAC Release Handoff Sync
+DESCRIPTION:Coordinate APAC production deployment steps and rollback checkl
+ ist.
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=2
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-saturday-check@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260307T100000
+DTEND;TZID=America/New_York:20260307T113000
+SUMMARY:Weekend Launch Readiness Check-In
+DESCRIPTION:Verify staging smoke tests ahead of Monday marketing launch.
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=SA;COUNT=2
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:burn-cancelled-noise@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260305T140000
+DTEND;TZID=America/New_York:20260305T150000
+SUMMARY:Cancelled Legacy Budget Sync
+STATUS:CANCELLED
+TRANSP:OPAQUE
+ORGANIZER;CN="Jordan Vance":mailto:jordan.vance@northstar.example
+ATTENDEE;CN="Jordan Vance";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:jo
+ rdan.vance@northstar.example
+ATTENDEE;CN="Alex Chen";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:alex.
+ chen@northstar.example
+ATTENDEE;CN="Priya Nair";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:priy
+ a.nair@northstar.example
+ATTENDEE;CN="Liam Ortiz";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:liam
+ .ortiz@northstar.example
+END:VEVENT
+END:VCALENDAR

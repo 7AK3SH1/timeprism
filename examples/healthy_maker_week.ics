@@ -1,0 +1,130 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//TimePrism//Synthetic Fixture Generator 1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Healthy Maker Schedule (Baseline)
+X-WR-TIMEZONE:America/New_York
+BEGIN:VEVENT
+UID:healthy-focus-am-mwf@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T090000
+DTEND;TZID=America/New_York:20260302T120000
+SUMMARY:Deep Work -- Core Architecture & Coding
+DESCRIPTION:Protected Maker execution window. Async Slack only.
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=6
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+CATEGORIES:Focus,Deep-Work
+END:VEVENT
+BEGIN:VEVENT
+UID:healthy-focus-am-tuth@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260303T090000
+DTEND;TZID=America/New_York:20260303T110000
+SUMMARY:Deep Work -- Implementation Sprint
+DESCRIPTION:Protected morning Maker block with 11:00-12:00 open for EU coll
+ aboration.
+RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+CATEGORIES:Focus,Deep-Work
+END:VEVENT
+BEGIN:VEVENT
+UID:healthy-lunch@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T120000
+DTEND;TZID=America/New_York:20260302T130000
+SUMMARY:Lunch Break
+RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=10
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+CATEGORIES:Personal,Break
+END:VEVENT
+BEGIN:VEVENT
+UID:healthy-eng-sync@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260302T140000
+DTEND;TZID=America/New_York:20260302T144500
+SUMMARY:Platform Engineering Sync
+DESCRIPTION:Agenda: 1) Release readiness review. 2) Latency benchmarks. 3) 
+ Blocker escalation.
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=MO,TH;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Maya Lin":mailto:maya.lin@northstar.example
+ATTENDEE;CN="Maya Lin";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:maya.l
+ in@northstar.example
+ATTENDEE;CN="Devon Park";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:devo
+ n.park@northstar.example
+ATTENDEE;CN="Sora Sato";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:sora.
+ sato@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:healthy-1on1-devon@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260303T133000
+DTEND;TZID=America/New_York:20260303T140000
+SUMMARY:1:1 Maya / Devon
+DESCRIPTION:Agenda: Q2 career goals, RFC review feedback, sprint scope.
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=2
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Maya Lin":mailto:maya.lin@northstar.example
+ATTENDEE;CN="Maya Lin";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:maya.l
+ in@northstar.example
+ATTENDEE;CN="Devon Park";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:devo
+ n.park@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:healthy-rfc-review@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260303T141500
+DTEND;TZID=America/New_York:20260303T150000
+SUMMARY:Storage Engine RFC Design Review
+DESCRIPTION:Agenda: Walk through RFC-042 benchmark results and finalize sha
+ rd migration decision.
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=2
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Maya Lin":mailto:maya.lin@northstar.example
+ATTENDEE;CN="Maya Lin";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:maya.l
+ in@northstar.example
+ATTENDEE;CN="Devon Park";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:devo
+ n.park@northstar.example
+ATTENDEE;CN="Sora Sato";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:sora.
+ sato@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:healthy-friday-demo@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=America/New_York:20260306T150000
+DTEND;TZID=America/New_York:20260306T154500
+SUMMARY:Weekly Ship Demo & Retro
+DESCRIPTION:Agenda: Live demos of shipped work plus top two process improve
+ ments for next sprint.
+LOCATION:Remote
+RRULE:FREQ=WEEKLY;BYDAY=FR;COUNT=2
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Maya Lin":mailto:maya.lin@northstar.example
+ATTENDEE;CN="Maya Lin";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:maya.l
+ in@northstar.example
+ATTENDEE;CN="Devon Park";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:devo
+ n.park@northstar.example
+ATTENDEE;CN="Sora Sato";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:sora.
+ sato@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:healthy-fyi-release@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;VALUE=DATE:20260311
+DTEND;VALUE=DATE:20260312
+SUMMARY:Q1 Release Freeze Day
+STATUS:CONFIRMED
+TRANSP:TRANSPARENT
+END:VEVENT
+END:VCALENDAR

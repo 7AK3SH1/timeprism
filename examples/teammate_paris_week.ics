@@ -1,0 +1,67 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//TimePrism//Synthetic Fixture Generator 1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Teammate Paris Schedule
+X-WR-TIMEZONE:Europe/Paris
+BEGIN:VEVENT
+UID:paris-morning-standup@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=Europe/Paris:20260302T093000
+DTEND;TZID=Europe/Paris:20260302T100000
+SUMMARY:EU Core Standup
+DESCRIPTION:Daily Paris engineering sync.
+RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=10
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Camille Laurent":mailto:camille.laurent@northstar.example
+ATTENDEE;CN="Camille Laurent";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto
+ :camille.laurent@northstar.example
+ATTENDEE;CN="Maya Lin";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:maya.l
+ in@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:paris-lunch@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=Europe/Paris:20260302T123000
+DTEND;TZID=Europe/Paris:20260302T133000
+SUMMARY:Dejeuner / Lunch
+RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=10
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+CATEGORIES:Break
+END:VEVENT
+BEGIN:VEVENT
+UID:paris-eu-design@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=Europe/Paris:20260302T140000
+DTEND;TZID=Europe/Paris:20260302T153000
+SUMMARY:EU Architecture Workshop
+DESCRIPTION:Agenda: Event schema alignment and latency budget review.
+RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Camille Laurent":mailto:camille.laurent@northstar.example
+ATTENDEE;CN="Camille Laurent";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto
+ :camille.laurent@northstar.example
+ATTENDEE;CN="Maya Lin";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:maya.l
+ in@northstar.example
+END:VEVENT
+BEGIN:VEVENT
+UID:paris-tue-planning@northstar.example
+DTSTAMP:20260301T120000Z
+DTSTART;TZID=Europe/Paris:20260303T160000
+DTEND;TZID=Europe/Paris:20260303T170000
+SUMMARY:Sprint Capacity Review
+DESCRIPTION:Agenda: Confirm velocity targets and on-call rotation.
+RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=4
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+ORGANIZER;CN="Camille Laurent":mailto:camille.laurent@northstar.example
+ATTENDEE;CN="Camille Laurent";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto
+ :camille.laurent@northstar.example
+ATTENDEE;CN="Maya Lin";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:maya.l
+ in@northstar.example
+END:VEVENT
+END:VCALENDAR
