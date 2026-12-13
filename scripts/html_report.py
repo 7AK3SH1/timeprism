@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import json
 
+from . import __version__
 from .models import AuditReport, DiffReport, ShieldPlan
 
 
@@ -186,6 +187,7 @@ html, body {
   gap: 24px;
   align-items: center;
 }
+.exec-grid > *, .two-col > * { min-width: 0; }
 .ring-wrap {
   display: flex;
   flex-direction: column;
@@ -597,7 +599,7 @@ def render_audit_html(report: AuditReport, shield_plan: ShieldPlan | None = None
   </section>
 
   <footer class="footer">
-    <span>TimePrism v1.0.0 -- Offline RFC 5545 Calendar Forensics &amp; Focus-Shield Studio</span>
+    <span>TimePrism v{html.escape(__version__)} -- Offline RFC 5545 Calendar Forensics &amp; Focus-Shield Studio</span>
     <span class="mono">Zero network calls | Zero external assets | Safe DOM rendering</span>
   </footer>
 </main>
@@ -728,14 +730,14 @@ def render_audit_html(report: AuditReport, shield_plan: ShieldPlan | None = None
 
   // Work-capacity stacked split bar
   (function renderSplit() {{
-    const cap = Math.max(0.01, S.work_capacity_hours);
+    const cap = S.work_capacity_hours;
     const coreMtg = S.in_work_meeting_hours !== undefined ? S.in_work_meeting_hours : S.meeting_hours;
-    const deepF = Math.min(1, S.deep_work_hours / cap);
-    const meetF = Math.min(Math.max(0, 1 - deepF), coreMtg / cap);
-    const taxF = Math.min(Math.max(0, 1 - deepF - meetF), S.switch_tax_hours / cap);
-    const deadF = Math.min(Math.max(0, 1 - deepF - meetF - taxF), S.dead_gap_hours / cap);
-    const shalF = Math.max(0, 1 - deepF - meetF - taxF - deadF);
-    const shalH = Math.max(0, cap - S.deep_work_hours - coreMtg - S.switch_tax_hours - S.dead_gap_hours);
+    const deepF = cap > 0 ? Math.min(1, S.deep_work_hours / cap) : 0;
+    const meetF = cap > 0 ? Math.min(Math.max(0, 1 - deepF), coreMtg / cap) : 0;
+    const taxF = cap > 0 ? Math.min(Math.max(0, 1 - deepF - meetF), S.switch_tax_hours / cap) : 0;
+    const deadF = cap > 0 ? Math.min(Math.max(0, 1 - deepF - meetF - taxF), S.dead_gap_hours / cap) : 0;
+    const shalF = cap > 0 ? Math.max(0, 1 - deepF - meetF - taxF - deadF) : 0;
+    const shalH = cap > 0 ? Math.max(0, cap - S.deep_work_hours - coreMtg - S.switch_tax_hours - S.dead_gap_hours) : 0;
 
     document.getElementById("splitHeader").textContent =
       "Work-Capacity Allocation (" + S.work_capacity_hours.toFixed(1) + "h across " + S.workdays_count + " workdays)";
@@ -766,8 +768,38 @@ def render_audit_html(report: AuditReport, shield_plan: ShieldPlan | None = None
     const inspector = document.getElementById("hmInspector");
     const grid = el("div", {{ className: "heatmap-grid" }});
     const wsHr = parseInt(CFG.work_start.split(":")[0], 10);
-    const weHr = parseInt(CFG.work_end.split(":")[0], 10);
+    const weParts = CFG.work_end.split(":");
+    const weHr = Math.max(wsHr + 1, Math.ceil((parseInt(weParts[0], 10) * 60 + parseInt(weParts[1] || "0", 10)) / 60));
     const workdaysSet = new Set(CFG.workdays);
+
+    // Pre-index meetings onto every local (weekday, hour) they cover, including overnight/multi-day spans
+    const cellMeetings = Array.from({{ length: 7 }}, () => Array.from({{ length: 24 }}, () => []));
+    function parseLocalParts(iso) {{
+      const y = parseInt(iso.slice(0, 4), 10);
+      const m = parseInt(iso.slice(5, 7), 10) - 1;
+      const d = parseInt(iso.slice(8, 10), 10);
+      const hh = parseInt(iso.slice(11, 13), 10);
+      const mm = parseInt(iso.slice(14, 16), 10);
+      return Date.UTC(y, m, d, hh, mm, 0);
+    }}
+    for (const o of DATA.occurrences) {{
+      if (!o.is_meeting || o.all_day) continue;
+      const startMs = parseLocalParts(o.start);
+      const endMs = parseLocalParts(o.end);
+      if (!(endMs > startMs)) continue;
+      // Walk hour buckets from floor(start) to end (capped at 168h for safety)
+      let curMs = startMs - (startMs % 3600000);
+      let guard = 0;
+      while (curMs < endMs && guard < 168) {{
+        guard++;
+        const dt = new Date(curMs);
+        const jsWd = dt.getUTCDay();
+        const pyWd = (jsWd + 6) % 7; // Mon=0..Sun=6
+        const hr = dt.getUTCHours();
+        cellMeetings[pyWd][hr].push(o);
+        curMs += 3600000;
+      }}
+    }}
 
     grid.appendChild(el("div", {{ className: "hm-hdr" }}, ""));
     for (let h = 0; h < 24; h++) {{
@@ -808,15 +840,7 @@ def render_audit_html(report: AuditReport, shield_plan: ShieldPlan | None = None
           if (selectedBtn) selectedBtn.classList.remove("selected");
           btn.classList.add("selected");
           selectedBtn = btn;
-          const matching = DATA.occurrences.filter(o => {{
-            if (!o.is_meeting) return false;
-            if (o.weekday !== DAYS_NAMES[wd]) return false;
-            const sh = parseInt(o.start.slice(11, 13), 10);
-            const eh = parseInt(o.end.slice(11, 13), 10);
-            const em = parseInt(o.end.slice(14, 16), 10);
-            const endHr = em > 0 ? eh + 1 : eh;
-            return sh <= h && endHr > h;
-          }});
+          const matching = cellMeetings[wd][h];
           const heading = el("strong", {{ className: "mono" }}, DAYS_NAMES[wd] + " " + String(h).padStart(2, "0") + ":00--" + String((h + 1) % 24).padStart(2, "0") + ":00 (" + pct.toFixed(0) + "% average density" + (afterH ? ", outside core hours" : "") + ")");
           const body = el("div", {{ style: "margin-top:4px" }},
             matching.length
@@ -1184,7 +1208,7 @@ def render_diff_html(diff: DiffReport) -> str:
   </section>
 
   <footer class="footer">
-    <span>TimePrism v1.0.0 -- Offline Calendar Policy Diff Studio</span>
+    <span>TimePrism v{html.escape(__version__)} -- Offline Calendar Policy Diff Studio</span>
     <span class="mono">Zero network calls | Safe DOM rendering</span>
   </footer>
 </main>

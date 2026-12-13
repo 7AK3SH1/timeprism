@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import calendar
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 import gzip
 from pathlib import Path
 import re
 from typing import Any
+import zlib
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .models import Attendee, EventOccurrence, RawEvent, RawProperty
@@ -28,11 +30,33 @@ WINDOWS_TO_IANA: dict[str, str] = {
     "central european standard time": "Europe/Warsaw",
     "e. europe standard time": "Europe/Bucharest",
     "eastern standard time": "America/New_York",
+    "eastern daylight time": "America/New_York",
+    "(utc-05:00) eastern time (us & canada)": "America/New_York",
+    "est": "America/New_York",
+    "edt": "America/New_York",
     "us eastern standard time": "America/Indiana/Indianapolis",
     "central standard time": "America/Chicago",
+    "central daylight time": "America/Chicago",
+    "(utc-06:00) central time (us & canada)": "America/Chicago",
+    "cst": "America/Chicago",
+    "cdt": "America/Chicago",
     "mountain standard time": "America/Denver",
+    "mountain daylight time": "America/Denver",
+    "(utc-07:00) mountain time (us & canada)": "America/Denver",
+    "mst": "America/Denver",
+    "mdt": "America/Denver",
     "us mountain standard time": "America/Phoenix",
     "pacific standard time": "America/Los_Angeles",
+    "pacific daylight time": "America/Los_Angeles",
+    "(utc-08:00) pacific time (us & canada)": "America/Los_Angeles",
+    "pst": "America/Los_Angeles",
+    "pdt": "America/Los_Angeles",
+    "cet": "Europe/Paris",
+    "cest": "Europe/Paris",
+    "bst": "Europe/London",
+    "ist": "Asia/Kolkata",
+    "jst": "Asia/Tokyo",
+    "aest": "Australia/Sydney",
     "alaskan standard time": "America/Anchorage",
     "hawaiian standard time": "Pacific/Honolulu",
     "atlantic standard time": "America/Halifax",
@@ -97,45 +121,45 @@ class ParsedCalendar:
 
 
 def read_ics_text(path: str | Path) -> str:
-    """Safely read plain .ics or gzipped .ics.gz text with size caps."""
+    """Safely read plain .ics or gzipped .ics.gz text with upfront size and decompression caps."""
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"Calendar file not found: {p}")
     if p.is_dir():
         raise ValueError(f"Expected a calendar file, got directory: {p}")
 
-    raw_bytes = p.read_bytes()
-    if len(raw_bytes) >= 2 and raw_bytes[:2] == b"\x1f\x8b":
-        with gzip.GzipFile(fileobj=_BytesReader(raw_bytes), mode="rb") as gz:
-            data = gz.read(MAX_ICS_BYTES + 1)
-        if len(data) > MAX_ICS_BYTES:
-            raise ValueError(f"Decompressed calendar exceeds {MAX_ICS_BYTES // (1024 * 1024)} MiB safety limit.")
-    else:
-        if len(raw_bytes) > MAX_ICS_BYTES:
-            raise ValueError(f"Calendar file exceeds {MAX_ICS_BYTES // (1024 * 1024)} MiB safety limit.")
-        data = raw_bytes
+    file_size = p.stat().st_size
+    try:
+        with p.open("rb") as fh:
+            magic = fh.read(2)
+            fh.seek(0)
+            if magic == b"\x1f\x8b":
+                if file_size > MAX_ICS_BYTES:
+                    raise ValueError(
+                        f"Compressed calendar file exceeds {MAX_ICS_BYTES // (1024 * 1024)} MiB safety limit."
+                    )
+                try:
+                    with gzip.GzipFile(fileobj=fh, mode="rb") as gz:
+                        data = gz.read(MAX_ICS_BYTES + 1)
+                except (gzip.BadGzipFile, EOFError, zlib.error, OSError) as exc:
+                    raise ValueError(f"Corrupt or unreadable gzip calendar '{p.name}': {exc}") from exc
+                if len(data) > MAX_ICS_BYTES:
+                    raise ValueError(
+                        f"Decompressed calendar exceeds {MAX_ICS_BYTES // (1024 * 1024)} MiB safety limit."
+                    )
+            else:
+                if file_size > MAX_ICS_BYTES:
+                    raise ValueError(f"Calendar file exceeds {MAX_ICS_BYTES // (1024 * 1024)} MiB safety limit.")
+                data = fh.read(MAX_ICS_BYTES + 1)
+                if len(data) > MAX_ICS_BYTES:
+                    raise ValueError(f"Calendar file exceeds {MAX_ICS_BYTES // (1024 * 1024)} MiB safety limit.")
+    except PermissionError as exc:
+        raise ValueError(f"Permission denied reading calendar '{p}': {exc}") from exc
 
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return data.decode("latin-1", errors="replace")
-
-
-class _BytesReader:
-    """Minimal in-memory binary stream for gzip without extra imports."""
-
-    def __init__(self, data: bytes) -> None:
-        self._data = data
-        self._pos = 0
-
-    def read(self, size: int = -1) -> bytes:
-        if size is None or size < 0:
-            out = self._data[self._pos :]
-            self._pos = len(self._data)
-            return out
-        out = self._data[self._pos : self._pos + size]
-        self._pos += len(out)
-        return out
 
 
 def unfold_ics_lines(text: str) -> list[str]:
@@ -390,9 +414,11 @@ def parse_ics_content(text: str, source_name: str = "calendar.ics", owner_email:
 
     warnings: list[str] = []
     vtimezone_offsets: dict[str, tzinfo] = {}
+    vtz_order: list[str] = []
+    dtstart_tzids: Counter[str] = Counter()
     default_tz_name = ""
 
-    # First pass: collect X-WR-TIMEZONE and VTIMEZONE offsets
+    # First pass: collect X-WR-TIMEZONE, VTIMEZONE offsets, and event DTSTART TZIDs
     in_vtz = False
     cur_tzid = ""
     cur_offset: tzinfo | None = None
@@ -405,8 +431,11 @@ def parse_ics_content(text: str, source_name: str = "calendar.ics", owner_email:
             cur_offset = None
             continue
         if upper == "END:VTIMEZONE":
-            if cur_tzid and cur_offset is not None:
-                vtimezone_offsets[cur_tzid] = cur_offset
+            if cur_tzid:
+                if cur_tzid not in vtz_order:
+                    vtz_order.append(cur_tzid)
+                if cur_offset is not None:
+                    vtimezone_offsets[cur_tzid] = cur_offset
             in_vtz = False
             in_std = False
             continue
@@ -428,9 +457,20 @@ def parse_ics_content(text: str, source_name: str = "calendar.ics", owner_email:
                     cur_offset = parsed_off
         else:
             prop = parse_content_line(line)
-            if prop and prop.name in ("X-WR-TIMEZONE", "X-MS-OLK-FORCEINSPECTOROPEN"):
+            if prop:
                 if prop.name == "X-WR-TIMEZONE" and prop.value.strip():
                     default_tz_name = prop.value.strip()
+                elif prop.name == "DTSTART":
+                    tzp = (prop.params.get("TZID", [""])[0] or "").strip().strip('"')
+                    if tzp:
+                        dtstart_tzids[tzp] += 1
+
+    # Fall back to dominant DTSTART TZID or first non-UTC VTIMEZONE when X-WR-TIMEZONE is omitted (Outlook/Apple)
+    if not default_tz_name:
+        if dtstart_tzids:
+            default_tz_name = dtstart_tzids.most_common(1)[0][0]
+        elif vtz_order:
+            default_tz_name = next((t for t in vtz_order if t.upper() not in ("UTC", "GMT", "ETC/UTC")), vtz_order[0])
 
     default_tz, resolved_default_tz_name = resolve_timezone(default_tz_name or "UTC", vtimezone_offsets)
 
@@ -507,6 +547,7 @@ def _build_raw_event(
     rrule = ""
     categories: list[str] = []
     attendees: list[Attendee] = []
+    rdates: list[datetime] = []
     exdates: list[datetime] = []
     recurrence_id: datetime | None = None
 
@@ -545,6 +586,15 @@ def _build_raw_event(
                 duration_td = parse_ics_duration(p.value)
             elif p.name == "RECURRENCE-ID":
                 recurrence_id, _ = parse_ics_datetime(p.value, p.params, default_tz, vtimezone_offsets)
+            elif p.name == "RDATE":
+                for token in p.value.split(","):
+                    tok = token.strip()
+                    if tok:
+                        # VALUE=PERIOD entries look like START/END or START/DURATION; take start timestamp
+                        if "/" in tok:
+                            tok = tok.split("/", 1)[0].strip()
+                        r_dt, _ = parse_ics_datetime(tok, p.params, default_tz, vtimezone_offsets)
+                        rdates.append(r_dt)
             elif p.name == "EXDATE":
                 for token in p.value.split(","):
                     tok = token.strip()
@@ -599,6 +649,7 @@ def _build_raw_event(
             organizer_name=organizer_name,
             attendees=attendees,
             rrule=rrule,
+            rdates=rdates,
             exdates=exdates,
             recurrence_id=recurrence_id,
             calendar_source=source_name,
@@ -701,6 +752,82 @@ def _parse_until(raw_until: str, start_tz: tzinfo) -> datetime | None:
         return None
 
 
+def _apply_bysetpos(candidates: list[date], bysetpos: list[int]) -> list[date]:
+    """Filter sorted period candidate dates by RFC 5545 BYSETPOS (1-based positive/negative)."""
+    if not bysetpos or not candidates:
+        return candidates
+    n = len(candidates)
+    selected: set[date] = set()
+    for pos in bysetpos:
+        if pos > 0:
+            idx = pos - 1
+            if 0 <= idx < n:
+                selected.add(candidates[idx])
+        elif pos < 0:
+            idx = n + pos
+            if 0 <= idx < n:
+                selected.add(candidates[idx])
+    return sorted(selected)
+
+
+def _resolve_month_days(
+    year: int,
+    month: int,
+    start_day: int,
+    byday_parsed: list[tuple[int | None, int]],
+    bymonthday: list[int],
+) -> list[int]:
+    """Resolve matching day numbers in a month, intersecting BYDAY and BYMONTHDAY per RFC 5545."""
+    days_in_m = calendar.monthrange(year, month)[1]
+    day_set: set[int] | None = None
+    md_set: set[int] | None = None
+
+    if byday_parsed:
+        day_set = set()
+        for ord_val, wd in byday_parsed:
+            if ord_val is not None:
+                d = _nth_weekday_of_month(year, month, wd, ord_val)
+                if d is not None:
+                    day_set.add(d)
+            else:
+                for d in range(1, days_in_m + 1):
+                    if date(year, month, d).weekday() == wd:
+                        day_set.add(d)
+
+    if bymonthday:
+        md_set = set()
+        for md in bymonthday:
+            d = md if md > 0 else days_in_m + 1 + md
+            if 1 <= d <= days_in_m:
+                md_set.add(d)
+
+    if day_set is not None and md_set is not None:
+        return sorted(day_set & md_set)
+    if day_set is not None:
+        return sorted(day_set)
+    if md_set is not None:
+        return sorted(md_set)
+    return [start_day] if start_day <= days_in_m else []
+
+
+def _nth_weekday_of_year(year: int, weekday: int, ordinal: int) -> date | None:
+    d = date(year, 1, 1)
+    end_d = date(year, 12, 31)
+    matching: list[date] = []
+    offset = (weekday - d.weekday()) % 7
+    cur = d + timedelta(days=offset)
+    while cur <= end_d:
+        matching.append(cur)
+        cur += timedelta(days=7)
+    if not matching:
+        return None
+    if ordinal > 0:
+        idx = ordinal - 1
+        return matching[idx] if idx < len(matching) else None
+    idx = len(matching) + ordinal
+    return matching[idx] if 0 <= idx < len(matching) else None
+
+
 def expand_rrule(
     ev: RawEvent,
     window_start_dt: datetime,
@@ -748,17 +875,29 @@ def expand_rrule(
             ord_val = int(m.group("ord")) if m.group("ord") else None
             byday_parsed.append((ord_val, WEEKDAY_MAP[m.group("day")]))
 
-    bymonthday = []
+    bymonthday: list[int] = []
     for tok in rules.get("BYMONTHDAY", "").split(","):
         tok = tok.strip()
         if tok and re.match(r"^[+-]?\d+$", tok):
-            bymonthday.append(int(tok))
+            val = int(tok)
+            if val != 0:
+                bymonthday.append(val)
 
-    bymonth = []
+    bymonth: list[int] = []
     for tok in rules.get("BYMONTH", "").split(","):
         tok = tok.strip()
         if tok.isdigit() and 1 <= int(tok) <= 12:
             bymonth.append(int(tok))
+
+    bysetpos: list[int] = []
+    for tok in rules.get("BYSETPOS", "").split(","):
+        tok = tok.strip()
+        if tok and re.match(r"^[+-]?\d+$", tok):
+            val = int(tok)
+            if val != 0:
+                bysetpos.append(val)
+
+    wkst = WEEKDAY_MAP.get(rules.get("WKST", "MO"), 0)
 
     base_tz = ev.start.tzinfo or timezone.utc
     start_time = ev.start.timetz().replace(tzinfo=None)
@@ -792,59 +931,56 @@ def expand_rrule(
         allowed_wd = {wd for _, wd in byday_parsed} if byday_parsed else None
         while cur <= max_date and safety_steps < 50000:
             safety_steps += 1
-            if (not bymonth or cur.month in bymonth) and (allowed_wd is None or cur.weekday() in allowed_wd):
-                if not _emit(cur):
-                    break
+            days_in_m = calendar.monthrange(cur.year, cur.month)[1]
+            md_ok = True
+            if bymonthday:
+                valid_mds = {md if md > 0 else days_in_m + 1 + md for md in bymonthday}
+                md_ok = cur.day in valid_mds
+            if (not bymonth or cur.month in bymonth) and md_ok and (allowed_wd is None or cur.weekday() in allowed_wd):
+                for d in _apply_bysetpos([cur], bysetpos):
+                    if not _emit(d):
+                        safety_steps = 50000
+                        break
             cur += timedelta(days=interval)
 
     elif freq == "WEEKLY":
-        target_wds = sorted({wd for _, wd in byday_parsed}) if byday_parsed else [start_date.weekday()]
-        week_monday = start_date - timedelta(days=start_date.weekday())
-        while week_monday <= max_date and safety_steps < 10000:
+        target_wds = sorted({wd for _, wd in byday_parsed}, key=lambda w: (w - wkst) % 7) if byday_parsed else [start_date.weekday()]
+        week_start = start_date - timedelta(days=(start_date.weekday() - wkst) % 7)
+        while week_start <= max_date and safety_steps < 10000:
             safety_steps += 1
-            stop = False
+            week_cands: list[date] = []
             for wd in target_wds:
-                cand = week_monday + timedelta(days=wd)
-                if cand < start_date:
-                    continue
+                cand = week_start + timedelta(days=(wd - wkst) % 7)
                 if bymonth and cand.month not in bymonth:
+                    continue
+                if bymonthday:
+                    days_in_m = calendar.monthrange(cand.year, cand.month)[1]
+                    valid_mds = {md if md > 0 else days_in_m + 1 + md for md in bymonthday}
+                    if cand.day not in valid_mds:
+                        continue
+                week_cands.append(cand)
+            week_cands = _apply_bysetpos(sorted(set(week_cands)), bysetpos)
+            stop = False
+            for cand in week_cands:
+                if cand < start_date:
                     continue
                 if not _emit(cand):
                     stop = True
                     break
             if stop:
                 break
-            week_monday += timedelta(days=7 * interval)
+            week_start += timedelta(days=7 * interval)
 
     elif freq == "MONTHLY":
         year, month = start_date.year, start_date.month
         while date(year, month, 1) <= max_date and safety_steps < 2400:
             safety_steps += 1
             if not bymonth or month in bymonth:
-                days_in_m = calendar.monthrange(year, month)[1]
-                cand_days: set[int] = set()
-                if byday_parsed:
-                    for ord_val, wd in byday_parsed:
-                        if ord_val is not None:
-                            d = _nth_weekday_of_month(year, month, wd, ord_val)
-                            if d is not None:
-                                cand_days.add(d)
-                        else:
-                            for d in range(1, days_in_m + 1):
-                                if date(year, month, d).weekday() == wd:
-                                    cand_days.add(d)
-                elif bymonthday:
-                    for md in bymonthday:
-                        d = md if md > 0 else days_in_m + 1 + md
-                        if 1 <= d <= days_in_m:
-                            cand_days.add(d)
-                else:
-                    if start_date.day <= days_in_m:
-                        cand_days.add(start_date.day)
-
+                cand_days = _resolve_month_days(year, month, start_date.day, byday_parsed, bymonthday)
+                month_cands = _apply_bysetpos([date(year, month, d) for d in cand_days], bysetpos)
                 stop = False
-                for d in sorted(cand_days):
-                    if not _emit(date(year, month, d)):
+                for cand in month_cands:
+                    if not _emit(cand):
                         stop = True
                         break
                 if stop:
@@ -856,37 +992,34 @@ def expand_rrule(
 
     elif freq == "YEARLY":
         year = start_date.year
-        months = sorted(bymonth) if bymonth else [start_date.month]
         while date(year, 1, 1) <= max_date and safety_steps < 200:
             safety_steps += 1
-            stop = False
-            for month in months:
-                days_in_m = calendar.monthrange(year, month)[1]
-                cand_days = set()
-                if byday_parsed:
-                    for ord_val, wd in byday_parsed:
-                        if ord_val is not None:
-                            d = _nth_weekday_of_month(year, month, wd, ord_val)
-                            if d is not None:
-                                cand_days.add(d)
-                        else:
-                            for d in range(1, days_in_m + 1):
-                                if date(year, month, d).weekday() == wd:
-                                    cand_days.add(d)
-                elif bymonthday:
-                    for md in bymonthday:
-                        d = md if md > 0 else days_in_m + 1 + md
-                        if 1 <= d <= days_in_m:
-                            cand_days.add(d)
-                else:
-                    if start_date.day <= days_in_m:
-                        cand_days.add(start_date.day)
+            year_cands: set[date] = set()
+            if not bymonth and byday_parsed and not bymonthday:
+                # RFC 5545: BYDAY without BYMONTH in YEARLY applies across the entire year
+                for ord_val, wd in byday_parsed:
+                    if ord_val is not None:
+                        d_hit = _nth_weekday_of_year(year, wd, ord_val)
+                        if d_hit is not None:
+                            year_cands.add(d_hit)
+                    else:
+                        d0 = date(year, 1, 1)
+                        cur = d0 + timedelta(days=(wd - d0.weekday()) % 7)
+                        end_y = date(year, 12, 31)
+                        while cur <= end_y:
+                            year_cands.add(cur)
+                            cur += timedelta(days=7)
+            else:
+                months = sorted(bymonth) if bymonth else ([start_date.month] if not byday_parsed else list(range(1, 13)))
+                for month in months:
+                    for d in _resolve_month_days(year, month, start_date.day, byday_parsed, bymonthday):
+                        year_cands.add(date(year, month, d))
 
-                for d in sorted(cand_days):
-                    if not _emit(date(year, month, d)):
-                        stop = True
-                        break
-                if stop:
+            ordered_cands = _apply_bysetpos(sorted(year_cands), bysetpos)
+            stop = False
+            for cand in ordered_cands:
+                if not _emit(cand):
+                    stop = True
                     break
             if stop:
                 break
@@ -937,8 +1070,16 @@ def expand_calendars(
             ex_dates_only = {ex.astimezone(target_tz).date() for ex in ev.exdates}
             ov_keys = overrides.get((ev.calendar_source, ev.uid), set()) if ev.recurrence_id is None else set()
 
-            starts = expand_rrule(ev, win_start_dt, win_end_dt) if ev.rrule else [ev.start]
-            is_recurring = bool(ev.rrule or ev.recurrence_id is not None)
+            starts_raw = expand_rrule(ev, win_start_dt, win_end_dt) if ev.rrule else [ev.start]
+            if ev.rdates:
+                seen_utc: dict[tuple[int, int, int, int, int, int], datetime] = {}
+                for dt_cand in starts_raw + list(ev.rdates):
+                    u = dt_cand.astimezone(timezone.utc)
+                    seen_utc.setdefault((u.year, u.month, u.day, u.hour, u.minute, u.second), dt_cand)
+                starts = sorted(seen_utc.values(), key=lambda x: x.astimezone(timezone.utc))
+            else:
+                starts = starts_raw
+            is_recurring = bool(ev.rrule or ev.rdates or ev.recurrence_id is not None)
 
             for idx, st in enumerate(starts):
                 if len(occurrences) >= MAX_TOTAL_OCCURRENCES:
@@ -962,7 +1103,8 @@ def expand_calendars(
                 if en_local <= win_start_dt or st_local > win_end_dt:
                     continue
 
-                duration_min = max(1.0, (en_local - st_local).total_seconds() / 60.0)
+                elapsed_sec = (en_local.astimezone(timezone.utc) - st_local.astimezone(timezone.utc)).total_seconds()
+                duration_min = max(1.0, elapsed_sec / 60.0)
                 occ_id = f"{ev.uid}@{st_local.strftime('%Y%m%dT%H%M')}"
                 occurrences.append(
                     EventOccurrence(
@@ -1027,6 +1169,8 @@ def build_ics_document(
             lines.append(f"LOCATION:{escape_ics_text(ev['location'])}")
         lines.append(f"STATUS:{ev.get('status', 'CONFIRMED')}")
         lines.append(f"TRANSP:{ev.get('transp', 'OPAQUE')}")
+        if ev.get("busy_status"):
+            lines.append(f"X-MICROSOFT-CDO-BUSYSTATUS:{ev['busy_status']}")
         if ev.get("categories"):
             cats = ",".join(escape_ics_text(c) for c in ev["categories"])
             lines.append(f"CATEGORIES:{cats}")

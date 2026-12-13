@@ -54,20 +54,36 @@ def diff_reports(
         aw = after.weekday_meeting_hours.get(wd, 0.0) / a_weeks
         weekday_deltas[wd] = round(aw - bw, 2)
 
-    # Compare recurring series by normalized title
-    b_series = {s.title.strip().lower(): s for s in before.series}
-    a_series = {s.title.strip().lower(): s for s in after.series}
+    # Compare recurring series by normalized title (aggregating distinct UIDs sharing a title)
+    b_series: dict[str, tuple[str, float, float]] = {}
+    for s in before.series:
+        k = s.title.strip().lower()
+        prev = b_series.get(k)
+        if prev is None:
+            b_series[k] = (s.title, s.total_hours_window, s.annualized_cost)
+        else:
+            b_series[k] = (prev[0], prev[1] + s.total_hours_window, prev[2] + s.annualized_cost)
+
+    a_series: dict[str, tuple[str, float, float]] = {}
+    for s in after.series:
+        k = s.title.strip().lower()
+        prev = a_series.get(k)
+        if prev is None:
+            a_series[k] = (s.title, s.total_hours_window, s.annualized_cost)
+        else:
+            a_series[k] = (prev[0], prev[1] + s.total_hours_window, prev[2] + s.annualized_cost)
+
     all_keys = sorted(set(b_series.keys()) | set(a_series.keys()))
 
     series_deltas: list[SeriesDelta] = []
     for k in all_keys:
         bs = b_series.get(k)
         as_ = a_series.get(k)
-        title = as_.title if as_ else bs.title  # type: ignore[union-attr]
-        bh = (bs.total_hours_window / b_weeks) if bs else 0.0
-        ah = (as_.total_hours_window / a_weeks) if as_ else 0.0
-        bc = bs.annualized_cost if bs else 0.0
-        ac = as_.annualized_cost if as_ else 0.0
+        title = as_[0] if as_ else bs[0]  # type: ignore[index]
+        bh = (bs[1] / b_weeks) if bs else 0.0
+        ah = (as_[1] / a_weeks) if as_ else 0.0
+        bc = bs[2] if bs else 0.0
+        ac = as_[2] if as_ else 0.0
         dh = round(ah - bh, 2)
         dc = round(ac - bc, 2)
 
@@ -173,6 +189,18 @@ def find_non_fragmenting_slots(
         raise ValueError("Provide at least one calendar to search for open slots.")
     if duration_min < 15 or duration_min > 480:
         raise ValueError("duration_min must be between 15 and 480 minutes.")
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1.")
+
+    ws_min = parse_hhmm(work_start)
+    we_min = parse_hhmm(work_end)
+    if we_min <= ws_min:
+        raise ValueError("work_end must be later than work_start.")
+
+    name_counts: dict[str, int] = {}
+    for cal in calendars:
+        name_counts[cal.source_name] = name_counts.get(cal.source_name, 0) + 1
+    name_seen: dict[str, int] = {}
 
     tz_list: list[tuple[str, object, str]] = []
     for idx, cal in enumerate(calendars):
@@ -182,20 +210,34 @@ def find_non_fragmenting_slots(
             else cal.default_tz_name or "UTC"
         )
         tz_obj, resolved_name = resolve_timezone(raw_tz, cal.vtimezone_offsets)
-        tz_list.append((cal.source_name, tz_obj, resolved_name))
+        if name_counts[cal.source_name] > 1:
+            n_idx = name_seen.get(cal.source_name, 0) + 1
+            name_seen[cal.source_name] = n_idx
+            display_name = f"{cal.source_name} #{n_idx}"
+        else:
+            display_name = cal.source_name
+        tz_list.append((display_name, tz_obj, resolved_name))
 
     primary_tz = tz_list[0][1]
     win_start, win_end = infer_analysis_window(calendars, primary_tz, from_date=from_date, to_date=to_date)  # type: ignore[arg-type]
 
-    # Expand each calendar into UTC epoch-minute busy intervals
+    # Expand each calendar into UTC epoch-minute busy intervals (honoring OPAQUE all-day OOO events)
     busy_by_cal: list[list[tuple[int, int]]] = []
     base_utc = datetime.combine(win_start, time(0, 0), tzinfo=timezone.utc) - timedelta(days=1)
 
-    for cal in calendars:
-        occs, _, _ = expand_calendars([cal], timezone.utc, win_start - timedelta(days=1), win_end + timedelta(days=1))
+    for idx, cal in enumerate(calendars):
+        p_tz = tz_list[idx][1]
+        occs, _, _ = expand_calendars([cal], p_tz, win_start - timedelta(days=1), win_end + timedelta(days=1))  # type: ignore[arg-type]
         spans: list[tuple[int, int]] = []
         for o in occs:
-            if o.all_day or o.transp == "TRANSPARENT" or o.self_partstat == "DECLINED":
+            if o.transp == "TRANSPARENT" or o.self_partstat == "DECLINED":
+                continue
+            if o.all_day:
+                # All-day OPAQUE event (e.g., Vacation / Out of Office) blocks participant's full local day
+                st_m = int((o.start.astimezone(timezone.utc) - base_utc).total_seconds() // 60)
+                en_m = int((o.end.astimezone(timezone.utc) - base_utc).total_seconds() // 60)
+                if en_m > st_m:
+                    spans.append((st_m, en_m))
                 continue
             if allow_focus_holds and _is_focus_hold(o):
                 continue
@@ -205,8 +247,6 @@ def find_non_fragmenting_slots(
                 spans.append((st_m, en_m))
         busy_by_cal.append(_merge_intervals(spans))
 
-    ws_min = parse_hhmm(work_start)
-    we_min = parse_hhmm(work_end)
     ideal_st = max(ws_min, 9 * 60)
     ideal_en = min(we_min, 17 * 60 + 30)
 
@@ -230,6 +270,7 @@ def find_non_fragmenting_slots(
         circadian_pen = 0.0
         frag_pen = 0.0
         adjacent_count = 0
+        edge_anchor_count = 0
 
         for idx, (src_name, p_tz, p_tz_name) in enumerate(tz_list):
             loc_st = cand_start_utc.astimezone(p_tz)  # type: ignore[arg-type]
@@ -260,21 +301,31 @@ def find_non_fragmenting_slots(
             day_we_rel = st_rel + (we_min - sm)
             prev_end = day_ws_rel
             next_start = day_we_rel
+            has_left_mtg = False
+            has_right_mtg = False
             for bs, be in p_busy:
                 if be <= st_rel and be > prev_end:
                     prev_end = be
+                    has_left_mtg = True
                 if bs >= en_rel and bs < next_start:
                     next_start = bs
+                    has_right_mtg = True
 
             left_gap = st_rel - prev_end
             right_gap = next_start - en_rel
-            if left_gap <= 15 or right_gap <= 15:
+            near_left_mtg = has_left_mtg and left_gap <= 15
+            near_right_mtg = has_right_mtg and right_gap <= 15
+            near_work_edge = (not has_left_mtg and left_gap <= 15) or (not has_right_mtg and right_gap <= 15)
+
+            if near_left_mtg or near_right_mtg:
                 adjacent_count += 1
+            elif near_work_edge:
+                edge_anchor_count += 1
             else:
                 # Penalize slicing the center of a big deep-work block into two awkward chunks
-                if left_gap < 90 and left_gap > 15:
+                if 15 < left_gap < 90:
                     frag_pen += 14.0
-                if right_gap < 90 and right_gap > 15:
+                if 15 < right_gap < 90:
                     frag_pen += 14.0
                 if left_gap >= 90 and right_gap >= 90:
                     frag_pen += 8.0
@@ -286,7 +337,8 @@ def find_non_fragmenting_slots(
 
         avg_circ = circadian_pen / len(tz_list)
         avg_frag = frag_pen / len(tz_list)
-        adj_bonus = min(6.0, (adjacent_count / len(tz_list)) * 6.0)
+        anchor_ratio = (adjacent_count + edge_anchor_count) / len(tz_list)
+        adj_bonus = min(6.0, anchor_ratio * 6.0)
         raw_score = 100.0 - avg_circ - max(0.0, avg_frag - adj_bonus)
         score = max(0.0, min(100.0, round(raw_score, 1)))
 
@@ -294,6 +346,8 @@ def find_non_fragmenting_slots(
         p0_en = cand_end_utc.astimezone(primary_tz)  # type: ignore[arg-type]
         if adjacent_count == len(tz_list) and avg_circ == 0:
             reason = "Optimal: clusters cleanly beside existing meetings within core hours for all calendars."
+        elif (adjacent_count + edge_anchor_count) == len(tz_list) and avg_circ == 0:
+            reason = "Optimal: anchors cleanly at workday boundaries or existing meetings without splitting focus blocks."
         elif avg_frag <= 5.0 and avg_circ == 0:
             reason = "Strong Maker preservation: avoids splitting deep-work blocks and stays in core hours."
         elif avg_circ > 0:

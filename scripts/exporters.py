@@ -7,6 +7,22 @@ import io
 
 from .models import AuditReport, DiffReport, ShieldPlan
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value: str) -> str:
+    """Neutralize spreadsheet CSV formula injection (DDE/Excel/Sheets) on text cells."""
+    s = str(value)
+    stripped = s.lstrip(" ")
+    if s[:1] in _CSV_FORMULA_PREFIXES or stripped[:1] in _CSV_FORMULA_PREFIXES:
+        return "'" + s
+    return s
+
+
+def _md_cell(value: str) -> str:
+    """Escape Markdown table pipes and collapse newlines so untrusted titles never break layout."""
+    return str(value).replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("|", "\\|").strip()
+
 
 def export_markdown_audit(report: AuditReport) -> str:
     """Generate a concise PR/Notion/Slack-ready Markdown audit brief."""
@@ -47,13 +63,13 @@ def export_markdown_audit(report: AuditReport) -> str:
         lines.append("| :--- | :--- | :--- | :--- | :--- |")
         for f in report.findings:
             lines.append(
-                f"| `{f.rule_id}` | {f.severity.upper()} | {f.pillar} | **{f.title}**: {f.detail} | -{f.penalty:.0f} pts |"
+                f"| `{f.rule_id}` | {f.severity.upper()} | {f.pillar} | **{_md_cell(f.title)}**: {_md_cell(f.detail)} | -{f.penalty:.0f} pts |"
             )
         lines.append("")
         lines.append("### Concrete Remediation Steps")
         lines.append("")
         for f in report.findings:
-            lines.append(f"- **`{f.rule_id}` ({f.title})**: {f.recommendation}")
+            lines.append(f"- **`{f.rule_id}` ({_md_cell(f.title)})**: {_md_cell(f.recommendation)}")
 
     if report.series:
         lines.extend(
@@ -69,7 +85,7 @@ def export_markdown_audit(report: AuditReport) -> str:
             flag = "ZOMBIE" if sr.is_zombie else "Active"
             agenda = "Yes" if sr.has_agenda else "Missing"
             lines.append(
-                f"| {sr.title} | {sr.instances} | {sr.avg_attendees:.1f} | "
+                f"| {_md_cell(sr.title)} | {sr.instances} | {sr.avg_attendees:.1f} | "
                 f"{sr.declined_rate_pct + sr.unanswered_rate_pct:.0f}% | {agenda} | "
                 f"{s.currency} {sr.annualized_cost:,.0f} | {flag} |"
             )
@@ -133,7 +149,7 @@ def export_markdown_diff(diff: DiffReport) -> str:
         )
         for sd in diff.series_deltas[:15]:
             lines.append(
-                f"| {sd.title} | {sd.status} | {sd.before_hours_week:.2f} | "
+                f"| {_md_cell(sd.title)} | {sd.status} | {sd.before_hours_week:.2f} | "
                 f"{sd.after_hours_week:.2f} | {a.currency} {sd.delta_annual_cost:+,.0f} |"
             )
 
@@ -159,7 +175,7 @@ def export_markdown_shield(plan: ShieldPlan) -> str:
     for b in plan.blocks:
         lines.append(
             f"| {b.start.strftime('%Y-%m-%d')} | {b.start.strftime('%a')} | {b.kind} | "
-            f"{b.start.strftime('%H:%M')}--{b.end.strftime('%H:%M')} | {b.duration_min}m | {b.summary} |"
+            f"{b.start.strftime('%H:%M')}--{b.end.strftime('%H:%M')} | {b.duration_min}m | {_md_cell(b.summary)} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -188,9 +204,9 @@ def export_csv_series(report: AuditReport) -> str:
     for sr in report.series:
         writer.writerow(
             [
-                sr.uid,
-                sr.title,
-                sr.calendar_source,
+                _csv_safe(sr.uid),
+                _csv_safe(sr.title),
+                _csv_safe(sr.calendar_source),
                 sr.instances,
                 f"{sr.avg_duration_min:.1f}",
                 f"{sr.total_hours_window:.2f}",

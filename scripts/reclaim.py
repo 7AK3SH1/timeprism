@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 import hashlib
 
-from .analyzer import parse_hhmm
+from .analyzer import _merge_intervals, parse_hhmm
 from .ics_parser import build_ics_document, resolve_timezone
 from .models import AuditReport, ShieldBlock, ShieldPlan
 
@@ -40,12 +41,43 @@ def build_focus_shield_plan(
     """Compute non-overlapping Focus-Shield blocks across all workdays in the audited window."""
     if prefer not in ("morning", "afternoon", "balanced"):
         raise ValueError("prefer must be one of: morning, afternoon, balanced")
+    if target_deep_hours_per_day <= 0:
+        raise ValueError("target_deep_hours_per_day must be greater than 0.")
 
     cfg = report.config
-    tz, _ = resolve_timezone(cfg.timezone_name)
+    tz = report.tzinfo_obj if report.tzinfo_obj is not None else resolve_timezone(cfg.timezone_name)[0]
     lunch_st = parse_hhmm(cfg.lunch_start)
     lunch_en = parse_hhmm(cfg.lunch_end)
-    target_deep_min = max(90, int(round(target_deep_hours_per_day * 60)))
+    target_deep_min = max(cfg.deep_block_min, int(round(target_deep_hours_per_day * 60)))
+
+    # Collect all-day OPAQUE OOO/vacation dates and existing solo focus/personal holds so shields never overlap them
+    all_day_opaque_dates: set[date] = set()
+    existing_holds_by_date: dict[date, list[tuple[int, int]]] = defaultdict(list)
+
+    for occ in report.occurrences:
+        if occ.self_partstat == "DECLINED" or occ.transp == "TRANSPARENT":
+            continue
+        occ_st = occ.start.astimezone(tz)
+        occ_en = occ.end.astimezone(tz)
+        if occ.all_day:
+            cur_d = occ_st.date()
+            end_d = (occ_en - timedelta(seconds=1)).date()
+            while cur_d <= end_d:
+                all_day_opaque_dates.add(cur_d)
+                cur_d += timedelta(days=1)
+        elif occ.is_focus_hold:
+            cur_d = occ_st.date()
+            end_d = (occ_en - timedelta(seconds=1)).date()
+            while cur_d <= end_d:
+                d_mid = datetime.combine(cur_d, time(0, 0), tzinfo=tz)
+                d_end = d_mid + timedelta(days=1)
+                s_dt = max(occ_st, d_mid)
+                e_dt = min(occ_en, d_end)
+                sm = int((s_dt - d_mid).total_seconds() // 60)
+                em = int((e_dt - d_mid).total_seconds() // 60)
+                if em > sm:
+                    existing_holds_by_date[cur_d].append((sm, em))
+                cur_d += timedelta(days=1)
 
     blocks: list[ShieldBlock] = []
     deep_count = 0
@@ -60,6 +92,9 @@ def build_focus_shield_plan(
             continue
 
         d = date.fromisoformat(day.date)
+        if d in all_day_opaque_dates:
+            continue
+
         day_midnight = datetime.combine(d, time(0, 0), tzinfo=tz)
 
         # Busy meeting intervals inside workday
@@ -68,14 +103,28 @@ def build_focus_shield_plan(
             if seg.kind in ("MEETING", "CONFLICT"):
                 meeting_spans.append((seg.start_min, seg.end_min))
 
-        taken: list[tuple[int, int]] = list(meeting_spans)
+        # Clip existing holds to workday so new shields never double-book user's existing holds or breaks
+        existing_holds = _merge_intervals(
+            [
+                (max(day.work_start_min, hs), min(day.work_end_min, he))
+                for hs, he in existing_holds_by_date.get(d, [])
+                if min(day.work_end_min, he) > max(day.work_start_min, hs)
+            ]
+        )
 
-        # 1. Protected Lunch Shield (45m inside lunch window if salvageable)
-        if include_lunch and not day.lunch_blocked:
-            # Find open windows inside [lunch_st, lunch_en]
+        taken: list[tuple[int, int]] = list(meeting_spans) + list(existing_holds)
+
+        # Check if lunch window already has a dedicated break/hold (>= 30m)
+        existing_lunch_hold_min = sum(
+            max(0, min(he, lunch_en) - max(hs, lunch_st)) for hs, he in existing_holds
+        )
+
+        # 1. Protected Lunch Shield (45m inside lunch window if salvageable and not already held)
+        if include_lunch and not day.lunch_blocked and existing_lunch_hold_min < 30:
+            # Find open windows inside [lunch_st, lunch_en] avoiding both meetings and existing holds
             lunch_candidates: list[tuple[int, int]] = []
             cur = lunch_st
-            for ms, me in sorted(meeting_spans):
+            for ms, me in _merge_intervals(taken):
                 if me <= lunch_st or ms >= lunch_en:
                     continue
                 if ms > cur:
@@ -109,14 +158,20 @@ def build_focus_shield_plan(
                         lunch_min_total += 45
                         break
 
+        # Credit existing deep-work holds (>= deep_block_min outside lunch) toward the daily target
+        existing_deep_credit = 0
+        for hs, he in existing_holds:
+            if (he - hs) >= cfg.deep_block_min:
+                existing_deep_credit += he - hs
+
         # 2. Protected Deep-Work Blocks from surviving DEEP_WORK segments
         deep_candidates: list[tuple[int, int]] = []
         for seg in day.segments:
             if seg.kind != "DEEP_WORK":
                 continue
-            # Split around any placed lunch shield so deep work never overlaps lunch
+            # Split around any placed lunch shield or existing holds so deep work never overlaps them
             sub_spans = [(seg.start_min, seg.end_min)]
-            for ts, te in sorted(taken):
+            for ts, te in _merge_intervals(taken):
                 next_spans: list[tuple[int, int]] = []
                 for ss, se in sub_spans:
                     if te <= ss or ts >= se:
@@ -141,7 +196,7 @@ def build_focus_shield_plan(
             # balanced: prioritize longest stretches first
             deep_candidates.sort(key=lambda sp: -(sp[1] - sp[0]))
 
-        day_deep_added = 0
+        day_deep_added = existing_deep_credit
         for cs, ce in deep_candidates:
             if day_deep_added >= target_deep_min:
                 break
@@ -256,6 +311,7 @@ def serialize_shield_ics(plan: ShieldPlan) -> str:
                 "description": b.description,
                 "status": "CONFIRMED",
                 "transp": "OPAQUE",
+                "busy_status": "BUSY",
                 "categories": ["TimePrism", "Focus-Shield", b.kind],
             }
         )

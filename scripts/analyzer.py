@@ -26,30 +26,48 @@ from .sanitizer import VIDEO_URL_RE, detect_sensitive_patterns
 
 WEEKDAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-FOCUS_HOLD_KEYWORDS = (
-    "focus",
-    "deep work",
-    "maker block",
-    "no meetings",
-    "heads down",
-    "coding block",
-    "writing block",
-    "study block",
-    "lunch",
-    "lunch shield",
-    "recovery buffer",
-    "decompression",
-    "focus shield",
-    "break",
-    "gym",
-    "workout",
-    "commute",
-    "out of office",
-    "ooo",
-    "pto",
-    "vacation",
-    "do not book",
-    "hold - focus",
+FOCUS_HOLD_RE = re.compile(
+    r"(?i)(?:"
+    r"\bfocus\s+(?:block|time|shield|hold|session|hours?)\b"
+    r"|^\s*focus\s*$"
+    r"|\bdeep[\s-]+work\b"
+    r"|\bmaker\s+(?:block|time|hours?)\b"
+    r"|\bno[\s-]+meetings?\b"
+    r"|\bheads[\s-]+down\b"
+    r"|\b(?:coding|writing|study|reading)\s+block\b"
+    r"|\blunch(?:\s+(?:break|shield|hold))?\b"
+    r"|\bdejeuner\b"
+    r"|\brecovery\s+buffer\b"
+    r"|\bdecompression\b"
+    r"|\bfocus[\s-]+shield\b"
+    r"|\b(?:personal|coffee|tea)\s+break\b"
+    r"|^\s*break(?:\s*/\s*personal)?\s*$"
+    r"|\bgym\b"
+    r"|\bworkout\b"
+    r"|\bcommute\b"
+    r"|\bout\s+of\s+office\b"
+    r"|\booo\b"
+    r"|\bpto\b"
+    r"|\bvacation\b"
+    r"|\bdo\s+not\s+book\b"
+    r"|\bhold\s*[-:]\s*focus\b"
+    r")"
+)
+FOCUS_HOLD_CATEGORIES = frozenset(
+    {
+        "timeprism",
+        "focus-shield",
+        "focus",
+        "deep-work",
+        "deep work",
+        "maker",
+        "lunch",
+        "break",
+        "personal",
+        "ooo",
+        "pto",
+        "vacation",
+    }
 )
 
 VIRTUAL_LOCATION_TOKENS = (
@@ -94,15 +112,15 @@ def _is_focus_hold(occ: EventOccurrence) -> bool:
     """Identify self-scheduled focus blocks, lunch holds, or personal recovery buffers."""
     if occ.all_day:
         return False
-    low_title = occ.summary.lower()
-    low_cats = " ".join(c.lower() for c in occ.categories)
-    if "timeprism" in low_cats or "focus-shield" in low_cats:
+    cat_tokens = {c.strip().lower() for c in occ.categories if c.strip()}
+    if "timeprism" in cat_tokens or "focus-shield" in cat_tokens:
         return True
-    non_declined = [a for a in occ.attendees if a.partstat != "DECLINED"]
-    # Multi-person meetings (>= 2 distinct attendees) are meetings, not solo focus holds
-    if len(non_declined) >= 2:
+    # Multi-person meetings (>= 2 distinct participants including organizer) are meetings, not solo focus holds
+    if _participant_count(occ) >= 2:
         return False
-    return any(kw in low_title or kw in low_cats for kw in FOCUS_HOLD_KEYWORDS)
+    if cat_tokens & FOCUS_HOLD_CATEGORIES:
+        return True
+    return bool(FOCUS_HOLD_RE.search(occ.summary))
 
 
 def _is_virtual_location(location: str) -> bool:
@@ -211,6 +229,16 @@ def analyze_calendars(
         raise ValueError("work_end must be later than work_start.")
     lunch_start_min = parse_hhmm(cfg.lunch_start)
     lunch_end_min = parse_hhmm(cfg.lunch_end)
+    if lunch_end_min <= lunch_start_min:
+        raise ValueError("lunch_end must be later than lunch_start.")
+    if cfg.deep_block_min < 15:
+        raise ValueError("deep_block_min must be at least 15 minutes.")
+    if cfg.dead_gap_max_min < 5:
+        raise ValueError("dead_gap_max_min must be at least 5 minutes.")
+    if cfg.switch_tax_min < 0:
+        raise ValueError("switch_tax_min must be >= 0.")
+    if cfg.hourly_rate < 0:
+        raise ValueError("hourly_rate must be >= 0.")
 
     win_start, win_end = infer_analysis_window(calendars, target_tz, from_date=from_date, to_date=to_date)
     occurrences, cancelled_count, parse_warnings = expand_calendars(calendars, target_tz, win_start, win_end)
@@ -324,7 +352,7 @@ def analyze_calendars(
 
         raw_intervals_full: list[tuple[int, int, EventOccurrence]] = []
         work_intervals: list[tuple[int, int]] = []
-        day_after_hours_min = 0.0
+        after_hours_intervals: list[tuple[int, int]] = []
 
         for m in day_meetings:
             st_dt = max(m.start, day_start_dt)
@@ -335,26 +363,25 @@ def analyze_calendars(
                 continue
             raw_intervals_full.append((st_m, en_m, m))
 
-            # Heatmap minute distribution across hours 0..23
-            for hr in range(24):
-                h_st = hr * 60
-                h_en = h_st + 60
-                ov = max(0, min(en_m, h_en) - max(st_m, h_st))
-                if ov > 0:
-                    heatmap_minutes[wd][hr] += ov
-
             if is_workday:
                 # Portion inside work hours vs outside
                 in_st = max(st_m, work_start_min)
                 in_en = min(en_m, work_end_min)
                 if in_en > in_st:
                     work_intervals.append((in_st, in_en))
-                out_before = max(0, min(en_m, work_start_min) - st_m)
-                out_after = max(0, en_m - max(st_m, work_end_min))
-                ah = out_before + out_after
-                if ah > 0:
+                has_ah = False
+                if st_m < work_start_min:
+                    ah_end = min(en_m, work_start_min)
+                    if ah_end > st_m:
+                        after_hours_intervals.append((st_m, ah_end))
+                        has_ah = True
+                if en_m > work_end_min:
+                    ah_start = max(st_m, work_end_min)
+                    if en_m > ah_start:
+                        after_hours_intervals.append((ah_start, en_m))
+                        has_ah = True
+                if has_ah:
                     m.is_after_hours = True
-                    day_after_hours_min += ah
                     if len(after_hours_examples) < 8:
                         after_hours_examples.append(
                             f"{d.isoformat()} {m.start.strftime('%H:%M')}-{m.end.strftime('%H:%M')} {m.summary}"
@@ -367,9 +394,18 @@ def analyze_calendars(
                         f"{d.isoformat()} ({WEEKDAY_NAMES[wd]}) {m.start.strftime('%H:%M')} {m.summary}"
                     )
 
-        # Unique occupied minutes across full day (merged so overlaps don't double-count meeting time)
+        # Unique occupied minutes across full day (merged so overlaps never double-count meeting time or heatmap)
         merged_full = _merge_intervals([(s, e) for s, e, _ in raw_intervals_full])
+        for ms, me in merged_full:
+            for hr in range(24):
+                h_st = hr * 60
+                h_en = h_st + 60
+                ov = max(0, min(me, h_en) - max(ms, h_st))
+                if ov > 0:
+                    heatmap_minutes[wd][hr] += ov
+
         day_total_meeting_min = sum(e - s for s, e in merged_full)
+        day_after_hours_min = float(sum(e - s for s, e in _merge_intervals(after_hours_intervals)))
         weekday_meeting_min[wd] += day_total_meeting_min
         total_meeting_min += day_total_meeting_min
         if not is_workday:
@@ -553,6 +589,13 @@ def analyze_calendars(
         denom = max(1, weekday_day_counts[wd]) * 60.0
         heatmap_pct.append([min(100.0, (heatmap_minutes[wd][hr] / denom) * 100.0) for hr in range(24)])
 
+    # Effective weeks spanned: normalize by configured workweeks when workdays exist so a 5-day Mon-Fri export
+    # and a 7-day Mon-Sun export of identical workweek schedules share identical weekly rates.
+    if workdays_count > 0:
+        weeks_spanned = max(total_days / 7.0, workdays_count / max(1, len(cfg.workdays)))
+    else:
+        weeks_spanned = max(1.0 / 7.0, total_days / 7.0)
+
     # Group recurring series summaries & zombie detection
     series_groups: dict[str, list[EventOccurrence]] = defaultdict(list)
     for m in timed_meetings:
@@ -601,7 +644,7 @@ def analyze_calendars(
     series_summaries.sort(key=lambda s: (-s.annualized_cost, -s.annualized_hours, s.title))
 
     # Aggregate core ratios
-    work_capacity_hours = max(1.0, (workdays_count * workday_span_min) / 60.0)
+    work_capacity_hours = (workdays_count * workday_span_min) / 60.0 if workdays_count > 0 else 0.0
     meeting_hours = total_meeting_min / 60.0
     in_work_meeting_hours = total_in_work_meeting_min / 60.0
     deep_work_hours = total_deep_work_min / 60.0
@@ -610,15 +653,20 @@ def analyze_calendars(
     after_hours_hours = total_after_hours_min / 60.0
     weekend_hours = total_weekend_min / 60.0
 
-    meeting_load_pct = min(100.0, (meeting_hours / work_capacity_hours) * 100.0)
-    deep_work_pct = min(100.0, (deep_work_hours / work_capacity_hours) * 100.0)
-    switch_tax_pct = min(100.0, (switch_tax_hours / work_capacity_hours) * 100.0)
+    if work_capacity_hours > 0.0:
+        meeting_load_pct = min(100.0, (meeting_hours / work_capacity_hours) * 100.0)
+        deep_work_pct = min(100.0, (deep_work_hours / work_capacity_hours) * 100.0)
+        switch_tax_pct = min(100.0, (switch_tax_hours / work_capacity_hours) * 100.0)
+        # Fragmentation index (0 = pristine unbroken maker schedule, 100 = completely shattered)
+        free_work_hours = max(0.01, work_capacity_hours - min(work_capacity_hours, in_work_meeting_hours))
+        shattered_share = min(1.0, (dead_gap_hours + switch_tax_hours) / free_work_hours)
+        fragmentation_index = min(100.0, round((0.60 * shattered_share + 0.40 * (meeting_load_pct / 100.0)) * 100.0, 1))
+    else:
+        meeting_load_pct = 0.0
+        deep_work_pct = 0.0
+        switch_tax_pct = 0.0
+        fragmentation_index = 0.0
     deep_blocks_per_week = total_deep_blocks / max(1.0, weeks_spanned)
-
-    # Fragmentation index (0 = pristine unbroken maker schedule, 100 = completely shattered)
-    free_work_hours = max(0.01, work_capacity_hours - min(work_capacity_hours, meeting_hours))
-    shattered_share = min(1.0, (dead_gap_hours + switch_tax_hours) / free_work_hours)
-    fragmentation_index = min(100.0, round((0.60 * shattered_share + 0.40 * (meeting_load_pct / 100.0)) * 100.0, 1))
 
     annualized_meeting_hours = meeting_hours * annual_multiplier
     annualized_meeting_cost = sum(m.estimated_cost for m in timed_meetings) * annual_multiplier
@@ -655,7 +703,7 @@ def analyze_calendars(
         )
 
     # TP002: Heavy Meeting Load
-    if meeting_load_pct >= 45.0:
+    if work_capacity_hours > 0.0 and meeting_load_pct >= 45.0:
         sev = "high" if meeting_load_pct >= 60.0 else "medium"
         pen = 24.0 if sev == "high" else 14.0
         focus_pen += pen
@@ -677,7 +725,7 @@ def analyze_calendars(
         )
 
     # TP003: Context-Switch Cognitive Tax
-    if switch_tax_pct >= 10.0:
+    if work_capacity_hours > 0.0 and switch_tax_pct >= 10.0:
         sev = "high" if switch_tax_pct >= 16.0 else "medium"
         pen = 18.0 if sev == "high" else 10.0
         focus_pen += pen
@@ -718,8 +766,8 @@ def analyze_calendars(
         )
 
     # TP005: Recurring Series Structural Lock-In
-    recurring_share_pct = (recurring_meeting_hours / work_capacity_hours) * 100.0
-    if recurring_share_pct >= 30.0:
+    recurring_share_pct = (recurring_meeting_hours / work_capacity_hours) * 100.0 if work_capacity_hours > 0.0 else 0.0
+    if work_capacity_hours > 0.0 and recurring_share_pct >= 30.0:
         sev = "high" if recurring_share_pct >= 45.0 else "medium"
         pen = 16.0 if sev == "high" else 10.0
         focus_pen += pen
@@ -1050,4 +1098,5 @@ def analyze_calendars(
         weekday_meeting_hours=wd_meeting_dict,
         weekday_deep_hours=wd_deep_dict,
         parse_warnings=parse_warnings,
+        tzinfo_obj=target_tz,
     )

@@ -49,14 +49,19 @@ def render_scorecard_svg(report: AuditReport) -> str:
     circumference = 2.0 * math.pi * r
     dash = circumference * (max(0.0, min(100.0, s.composite_score)) / 100.0)
 
-    # Time split bar inside work capacity (exact in-workday budget)
-    cap = max(0.01, s.work_capacity_hours)
-    in_work_mtg = s.in_work_meeting_hours
-    deep_w = min(1.0, s.deep_work_hours / cap)
-    meet_w = min(max(0.0, 1.0 - deep_w), in_work_mtg / cap)
-    tax_w = min(max(0.0, 1.0 - deep_w - meet_w), s.switch_tax_hours / cap)
-    dead_w = min(max(0.0, 1.0 - deep_w - meet_w - tax_w), s.dead_gap_hours / cap)
-    shallow_w = max(0.0, 1.0 - deep_w - meet_w - tax_w - dead_w)
+    # Time split bar inside work capacity (exact in-workday budget; empty bar on 0-workday windows)
+    if s.work_capacity_hours > 0.0:
+        cap = s.work_capacity_hours
+        in_work_mtg = s.in_work_meeting_hours
+        deep_w = min(1.0, s.deep_work_hours / cap)
+        meet_w = min(max(0.0, 1.0 - deep_w), in_work_mtg / cap)
+        tax_w = min(max(0.0, 1.0 - deep_w - meet_w), s.switch_tax_hours / cap)
+        dead_w = min(max(0.0, 1.0 - deep_w - meet_w - tax_w), s.dead_gap_hours / cap)
+        shallow_w = max(0.0, 1.0 - deep_w - meet_w - tax_w - dead_w)
+        shallow_h = max(0.0, cap - s.deep_work_hours - in_work_mtg - s.switch_tax_hours - s.dead_gap_hours)
+    else:
+        in_work_mtg = 0.0
+        deep_w = meet_w = tax_w = dead_w = shallow_w = shallow_h = 0.0
 
     bar_x, bar_y, bar_w, bar_h = 228, 258, 692, 22
     seg_specs = [
@@ -64,7 +69,7 @@ def render_scorecard_svg(report: AuditReport) -> str:
         ("Core Meetings", meet_w, "#2F5CE0", f"{in_work_mtg:.1f}h"),
         ("Switch Tax", tax_w, "#C8750D", f"{s.switch_tax_hours:.1f}h"),
         ("Dead Gaps", dead_w, "#B85C38", f"{s.dead_gap_hours:.1f}h"),
-        ("Shallow Open", shallow_w, "#CBD4E4", f"{max(0.0, cap - s.deep_work_hours - in_work_mtg - s.switch_tax_hours - s.dead_gap_hours):.1f}h"),
+        ("Shallow Open", shallow_w, "#CBD4E4", f"{shallow_h:.1f}h"),
     ]
 
     bar_rects: list[str] = []
@@ -183,14 +188,23 @@ def render_heatmap_svg(report: AuditReport) -> str:
             f'<text x="{x:.1f}" y="{top_pad - 12}" text-anchor="middle" font-size="10.5" font-weight="{fw}" fill="{col}">{lbl}</text>'
         )
 
-    # Core work-hours bracket highlight
+    # Core work-hours bracket highlight across contiguous runs of configured workdays
     core_x = left_pad + ws_hr * (cell_w + gap) - 2
     core_w = (we_hr - ws_hr) * (cell_w + gap) + 2
-    core_h = 5 * (cell_h + gap) + 2
-    cells.append(
-        f'<rect x="{core_x}" y="{top_pad - 3}" width="{core_w}" height="{core_h}" rx="4" '
-        f'fill="none" stroke="#2F5CE0" stroke-width="1.5" stroke-dasharray="4 3"/>'
-    )
+    workday_indices = sorted(wd for wd in cfg.workdays if 0 <= wd < 7)
+    runs: list[tuple[int, int]] = []
+    for wd in workday_indices:
+        if runs and wd == runs[-1][1] + 1:
+            runs[-1] = (runs[-1][0], wd)
+        else:
+            runs.append((wd, wd))
+    for r_start, r_end in runs:
+        ry = top_pad + r_start * (cell_h + gap) - 3
+        rh = (r_end - r_start + 1) * (cell_h + gap) + 2
+        cells.append(
+            f'<rect x="{core_x}" y="{ry}" width="{core_w}" height="{rh}" rx="4" '
+            f'fill="none" stroke="#2F5CE0" stroke-width="1.5" stroke-dasharray="4 3"/>'
+        )
 
     for wd in range(7):
         y = top_pad + wd * (cell_h + gap)

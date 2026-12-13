@@ -194,6 +194,99 @@ class TestIcsParserAndRecurrence(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 read_ics_text(Path(td) / "does_not_exist.ics")
 
+            corrupt_gz = Path(td) / "corrupt.ics.gz"
+            corrupt_gz.write_bytes(b"\x1f\x8b\x08\x00not_valid_gzip_data")
+            with self.assertRaises(ValueError):
+                read_ics_text(corrupt_gz)
+
+    def test_rrule_bysetpos_wkst_rdate_and_byday_bymonthday_intersection(self) -> None:
+        ics = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-TIMEZONE:UTC",
+                "BEGIN:VEVENT",
+                "UID:bysetpos-last-wd@example.invalid",
+                "DTSTART:20260130T150000Z",
+                "DTEND:20260130T160000Z",
+                "RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=3",
+                "SUMMARY:Month-End Last Weekday Close",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:fri-13@example.invalid",
+                "DTSTART:20260101T100000Z",
+                "DTEND:20260101T110000Z",
+                "RRULE:FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13",
+                "SUMMARY:Friday The 13th Check",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:wkst-su@example.invalid",
+                "DTSTART:20260301T090000Z",
+                "DTEND:20260301T100000Z",
+                "RRULE:FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,MO;COUNT=4",
+                "SUMMARY:Biweekly Sun-Mon Ops",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:rdate-series@example.invalid",
+                "DTSTART:20260302T110000Z",
+                "DTEND:20260302T120000Z",
+                "RDATE:20260304T110000Z,20260306T110000Z",
+                "SUMMARY:Board Prep RDATE",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        cal = parse_ics_content(ics, "rfc_full.ics")
+        occs, _, _ = expand_calendars([cal], timezone.utc, date(2026, 1, 1), date(2026, 4, 30))
+
+        self.assertEqual(
+            [o.start.strftime("%Y-%m-%d") for o in occs if o.uid == "bysetpos-last-wd@example.invalid"],
+            ["2026-01-30", "2026-02-27", "2026-03-31"],
+        )
+        self.assertEqual(
+            [o.start.strftime("%Y-%m-%d") for o in occs if o.uid == "fri-13@example.invalid"],
+            ["2026-02-13", "2026-03-13"],
+        )
+        self.assertEqual(
+            [o.start.strftime("%Y-%m-%d") for o in occs if o.uid == "wkst-su@example.invalid"],
+            ["2026-03-01", "2026-03-02", "2026-03-15", "2026-03-16"],
+        )
+        rdate_occs = [o for o in occs if o.uid == "rdate-series@example.invalid"]
+        self.assertEqual(
+            [o.start.strftime("%Y-%m-%d") for o in rdate_occs],
+            ["2026-03-02", "2026-03-04", "2026-03-06"],
+        )
+        self.assertTrue(all(o.is_recurring for o in rdate_occs))
+
+    def test_outlook_vtimezone_without_x_wr_timezone_auto_infers_tz(self) -> None:
+        ics = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//Microsoft Corporation//Outlook 16.0 MIMEDIR//EN",
+                "BEGIN:VTIMEZONE",
+                "TZID:Eastern Standard Time",
+                "BEGIN:STANDARD",
+                "DTSTART:16011104T020000",
+                "TZOFFSETFROM:-0400",
+                "TZOFFSETTO:-0500",
+                "END:STANDARD",
+                "END:VTIMEZONE",
+                "BEGIN:VEVENT",
+                "UID:outlook-no-xwr@example.invalid",
+                'DTSTART;TZID="Eastern Standard Time":20260302T140000',
+                'DTEND;TZID="Eastern Standard Time":20260302T153000',
+                "SUMMARY:Afternoon Sprint Planning",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        cal = parse_ics_content(ics, "outlook.ics")
+        rep = analyze_calendars([cal], AuditConfig(timezone_name="AUTO"))
+        self.assertEqual(rep.summary.timezone_name, "America/New_York")
+        self.assertEqual(rep.summary.after_hours_hours, 0.0)
+        self.assertNotIn("TP013", {f.rule_id for f in rep.findings})
+
 
 class TestAnalyzerForensicsAndBudgetMath(unittest.TestCase):
     def test_healthy_vs_fragmented_fixtures_and_all_rules(self) -> None:
@@ -288,6 +381,140 @@ class TestAnalyzerForensicsAndBudgetMath(unittest.TestCase):
         self.assertEqual(rep.summary.conflict_pairs, 1)
         self.assertIn("TP006", {f.rule_id for f in rep.findings})
 
+    def test_focus_hold_boundaries_overlap_dedup_weekend_window_and_frag_index(self) -> None:
+        # 1) 2-person organizer+attendee meetings & substring words ("Laptop", "Breakdown") must NOT be focus holds
+        ics_sub = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-TIMEZONE:UTC",
+                "BEGIN:VEVENT",
+                "UID:laptop-1on1@example.invalid",
+                "DTSTART:20260302T100000Z",
+                "DTEND:20260302T110000Z",
+                "SUMMARY:Laptop Fleet Refresh 1:1",
+                "ORGANIZER:mailto:alice@example.invalid",
+                "ATTENDEE;PARTSTAT=ACCEPTED:mailto:bob@example.invalid",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:focus-vp@example.invalid",
+                "DTSTART:20260302T140000Z",
+                "DTEND:20260302T150000Z",
+                "SUMMARY:Q2 Focus Review with VP",
+                "ORGANIZER:mailto:alice@example.invalid",
+                "ATTENDEE;PARTSTAT=ACCEPTED:mailto:vp@example.invalid",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:cost-breakdown@example.invalid",
+                "DTSTART:20260302T160000Z",
+                "DTEND:20260302T163000Z",
+                "SUMMARY:Cost Breakdown Walkthrough",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        rep_sub = analyze_calendars([parse_ics_content(ics_sub, "sub.ics")], AuditConfig(timezone_name="UTC"))
+        self.assertEqual(rep_sub.summary.timed_meetings, 3)
+        self.assertEqual(rep_sub.summary.focus_holds, 0)
+
+        # 2) Overlapping after-hours meetings must merge (never exceed total meeting_hours or inflate heatmap)
+        ics_ah = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-TIMEZONE:UTC",
+                "BEGIN:VEVENT",
+                "UID:ah1@example.invalid",
+                "DTSTART:20260302T190000Z",
+                "DTEND:20260302T193000Z",
+                "SUMMARY:Late Sync A",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:ah2@example.invalid",
+                "DTSTART:20260302T190000Z",
+                "DTEND:20260302T193000Z",
+                "SUMMARY:Late Sync B",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        rep_ah = analyze_calendars(
+            [parse_ics_content(ics_ah, "ah.ics")],
+            AuditConfig(timezone_name="UTC"),
+            from_date=date(2026, 3, 2),
+            to_date=date(2026, 3, 2),
+        )
+        self.assertEqual(rep_ah.summary.meeting_hours, 0.5)
+        self.assertEqual(rep_ah.summary.after_hours_hours, 0.5)
+        self.assertEqual(rep_ah.heatmap[0][19], 50.0)
+
+        # 3) Heavy after-hours outside a mostly pristine workday must NOT clamp fragmentation_index to 100
+        ics_frag = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-TIMEZONE:UTC",
+                "BEGIN:VEVENT",
+                "UID:wk1@example.invalid",
+                "DTSTART:20260302T090000Z",
+                "DTEND:20260302T100000Z",
+                "SUMMARY:Morning Standup",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:cutover@example.invalid",
+                "DTSTART:20260302T180000Z",
+                "DTEND:20260302T235900Z",
+                "SUMMARY:Evening Cutover",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:prep@example.invalid",
+                "DTSTART:20260302T060000Z",
+                "DTEND:20260302T090000Z",
+                "SUMMARY:Early Prep",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        rep_frag = analyze_calendars(
+            [parse_ics_content(ics_frag, "frag.ics")],
+            AuditConfig(timezone_name="UTC"),
+            from_date=date(2026, 3, 2),
+            to_date=date(2026, 3, 2),
+        )
+        self.assertLess(rep_frag.summary.fragmentation_index, 50.0)
+
+        # 4) Weekend-only window has 0.0 work_capacity_hours and skips TP002 while firing TP014
+        ics_wknd = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-TIMEZONE:UTC",
+                "BEGIN:VEVENT",
+                "UID:sat@example.invalid",
+                "DTSTART:20260307T100000Z",
+                "DTEND:20260307T120000Z",
+                "SUMMARY:Weekend Deploy",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        rep_wknd = analyze_calendars(
+            [parse_ics_content(ics_wknd, "wknd.ics")],
+            AuditConfig(timezone_name="UTC"),
+            from_date=date(2026, 3, 7),
+            to_date=date(2026, 3, 8),
+        )
+        self.assertEqual(rep_wknd.summary.work_capacity_hours, 0.0)
+        self.assertNotIn("TP002", {f.rule_id for f in rep_wknd.findings})
+        self.assertIn("TP014", {f.rule_id for f in rep_wknd.findings})
+        self.assertIn("<svg", render_scorecard_svg(rep_wknd))
+
+        # 5) Invalid config bounds raise ValueError cleanly
+        with self.assertRaises(ValueError):
+            analyze_calendars([parse_ics_content(ics_wknd, "w.ics")], AuditConfig(lunch_start="14:00", lunch_end="13:00"))
+        with self.assertRaises(ValueError):
+            analyze_calendars([parse_ics_content(ics_wknd, "w.ics")], AuditConfig(hourly_rate=-10.0))
+
 
 class TestSanitizerReclaimDiffAndSlots(unittest.TestCase):
     def test_sanitizer_strips_all_pii_and_roundtrips(self) -> None:
@@ -378,6 +605,164 @@ class TestSanitizerReclaimDiffAndSlots(unittest.TestCase):
         relaxed_slots = find_non_fragmenting_slots([ny_cal, paris_cal], duration_min=45, top_k=8, allow_focus_holds=True)
         self.assertGreater(len(relaxed_slots), len(strict_slots))
 
+    def test_sanitizer_outlook_apple_valarm_salt_and_international_phone(self) -> None:
+        ics = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-CALDESC:CEO private schedule ceo@secretcorp.example +1 415-555-0199",
+                "BEGIN:VEVENT",
+                "UID:teams-1@secretcorp.example",
+                "RELATED-TO:parent-1@secretcorp.example",
+                "DTSTART:20260302T100000Z",
+                "DTEND:20260302T110000Z",
+                "SUMMARY:Board Sync",
+                "DESCRIPTION:Join https://teams.microsoft.com/l/meetup-join/secret123\\nPasscode: 998877\\nDial: +33 1 42 68 50 00\\nDate: 2026-03-02",
+                'X-ALT-DESC;FMTTYPE=text/html:<html><body><a href="https://teams.microsoft.com/l/meetup-join/secret123">Join</a> <b>Passcode:</b>&nbsp;998877 alice@secretcorp.example</body></html>',
+                "X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.microsoft.com/l/meetup-join/secret123",
+                'X-MS-OLK-SENDER;CN="Jane CEO":mailto:ceo@secretcorp.example',
+                'X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-ADDRESS="742 Evergreen Terrace";X-TITLE="Home":geo:40.7128,-74.0060',
+                "GEO:40.7128;-74.0060",
+                "CONTACT:Alice\\, alice@secretcorp.example\\, +1 415-555-0199",
+                "COMMENT:Salary note bob@secretcorp.example",
+                'ATTACH;FILENAME="merger.pdf":https://docs.google.com/document/d/secret-merger/edit?token=tok999',
+                'ATTENDEE;CN="Alice";EMAIL="alice@secretcorp.example";DELEGATED-TO="mailto:bob@secretcorp.example";PARTSTAT=ACCEPTED:mailto:alice@secretcorp.example',
+                "BEGIN:VALARM",
+                "ACTION:EMAIL",
+                "SUMMARY:Secret merger alert",
+                "DESCRIPTION:Notify ceo@secretcorp.example",
+                "ATTENDEE:mailto:ceo@secretcorp.example",
+                "TRIGGER:-PT15M",
+                "END:VALARM",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        strict_clean, _ = sanitize_ics_text(ics, redact_titles=True, strip_locations=True, salt="salt-1")
+        for leaked in (
+            "secretcorp.example",
+            "secret123",
+            "998877",
+            "Evergreen Terrace",
+            "40.7128",
+            "secret-merger",
+            "tok999",
+            "merger.pdf",
+            "Jane CEO",
+            "Secret merger alert",
+            "Salary note",
+            "415-555-0199",
+        ):
+            self.assertNotIn(leaked, strict_clean, f"Leaked {leaked!r} in strict sanitized ICS")
+
+        soft_a, _ = sanitize_ics_text(ics, redact_titles=False, strip_locations=False, salt="salt-A")
+        soft_b, _ = sanitize_ics_text(ics, redact_titles=False, strip_locations=False, salt="salt-B")
+        self.assertNotIn("+33 1 42 68 50 00", soft_a)
+        self.assertNotIn("secret123", soft_a)
+        self.assertNotIn("998877", soft_a)
+        self.assertIn("2026-03-02", soft_a)
+        self.assertNotEqual(soft_a, soft_b)
+
+    def test_reclaim_respects_existing_holds_opaque_all_day_and_custom_vtimezone(self) -> None:
+        # 1) Never overlaps existing focus/lunch holds on healthy calendar
+        healthy = parse_ics_content(read_ics_text(EXAMPLES_DIR / "healthy_maker_week.ics"), "healthy.ics")
+        h_rep = analyze_calendars([healthy], AuditConfig(timezone_name="AUTO"))
+        h_plan = build_focus_shield_plan(h_rep)
+        existing_holds = [o for o in h_rep.occurrences if o.is_focus_hold]
+        for blk in h_plan.blocks:
+            for hold in existing_holds:
+                self.assertFalse(min(blk.end, hold.end) > max(blk.start, hold.start))
+
+        # 2) All-day OPAQUE vacation blocks both reclaim and find-slots
+        ics_vac = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-TIMEZONE:UTC",
+                "BEGIN:VEVENT",
+                "UID:ooo-vac@example.invalid",
+                "DTSTART;VALUE=DATE:20260302",
+                "DTEND;VALUE=DATE:20260303",
+                "TRANSP:OPAQUE",
+                "SUMMARY:Out of Office - Vacation",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        cal_vac = parse_ics_content(ics_vac, "vac.ics")
+        self.assertEqual(find_non_fragmenting_slots([cal_vac], duration_min=45, from_date=date(2026, 3, 2), to_date=date(2026, 3, 2)), [])
+        rep_vac = analyze_calendars([cal_vac], AuditConfig(timezone_name="UTC"), from_date=date(2026, 3, 2), to_date=date(2026, 3, 2))
+        self.assertEqual(build_focus_shield_plan(rep_vac).blocks, [])
+
+        # 3) Custom VTIMEZONE preserved in reclaim without colliding with meetings
+        ics_vtz = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "BEGIN:VTIMEZONE",
+                "TZID:Custom/OffsetPlus4",
+                "BEGIN:STANDARD",
+                "TZOFFSETFROM:+0400",
+                "TZOFFSETTO:+0400",
+                "END:STANDARD",
+                "END:VTIMEZONE",
+                "X-WR-TIMEZONE:Custom/OffsetPlus4",
+                "BEGIN:VEVENT",
+                "UID:vtz-pm@example.invalid",
+                "DTSTART;TZID=Custom/OffsetPlus4:20260302T140000",
+                "DTEND;TZID=Custom/OffsetPlus4:20260302T160000",
+                "SUMMARY:Afternoon Workshop",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        cal_vtz = parse_ics_content(ics_vtz, "vtz.ics")
+        rep_vtz = analyze_calendars([cal_vtz], AuditConfig(timezone_name="AUTO"), from_date=date(2026, 3, 2), to_date=date(2026, 3, 2))
+        plan_vtz = build_focus_shield_plan(rep_vtz)
+        mtg = [o for o in rep_vtz.occurrences if o.is_meeting][0]
+        self.assertGreater(len(plan_vtz.blocks), 0)
+        for blk in plan_vtz.blocks:
+            self.assertFalse(min(blk.end, mtg.end) > max(blk.start, mtg.start))
+            self.assertEqual(blk.start.utcoffset().total_seconds(), 14400)  # type: ignore[union-attr]
+
+    def test_diff_5day_vs_7day_normalization_duplicate_series_and_same_filenames(self) -> None:
+        ics = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-TIMEZONE:UTC",
+                "BEGIN:VEVENT",
+                "UID:s1@example.invalid",
+                "DTSTART:20260302T100000Z",
+                "DTEND:20260302T103000Z",
+                "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=5",
+                "SUMMARY:1:1 Sync",
+                "END:VEVENT",
+                "BEGIN:VEVENT",
+                "UID:s2@example.invalid",
+                "DTSTART:20260302T140000Z",
+                "DTEND:20260302T143000Z",
+                "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=5",
+                "SUMMARY:1:1 Sync",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        cal = parse_ics_content(ics, "calendar.ics")
+        r5 = analyze_calendars([cal], AuditConfig(timezone_name="UTC"), from_date=date(2026, 3, 2), to_date=date(2026, 3, 6))
+        r7 = analyze_calendars([cal], AuditConfig(timezone_name="UTC"), from_date=date(2026, 3, 2), to_date=date(2026, 3, 8))
+        d = diff_reports(r5, r7)
+        self.assertEqual(d.verdict, "PASS")
+        self.assertEqual(d.deep_work_delta_hours_week, 0.0)
+        self.assertEqual(len(d.series_deltas), 1)
+        self.assertEqual(d.series_deltas[0].before_hours_week, 5.0)
+
+        # Same filenames across two calendars remain distinct in participant_local_times
+        cal_b = parse_ics_content(ics, "calendar.ics")
+        slots = find_non_fragmenting_slots([cal, cal_b], duration_min=45, from_date=date(2026, 3, 2), to_date=date(2026, 3, 2))
+        self.assertGreater(len(slots), 0)
+        self.assertEqual(len(slots[0].participant_local_times), 2)
+
 
 class TestRenderingSecurityAndCli(unittest.TestCase):
     def test_hostile_xss_summary_safely_escaped_in_html_and_svg(self) -> None:
@@ -417,6 +802,37 @@ class TestRenderingSecurityAndCli(unittest.TestCase):
         self.assertIn("TimePrism", export_markdown_audit(rep))
         self.assertIn("TimePrism", export_markdown_diff(diff))
         self.assertIn("uid,title", export_csv_series(rep))
+
+    def test_csv_formula_injection_markdown_pipe_and_custom_workdays_svg(self) -> None:
+        ics = "\r\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "X-WR-TIMEZONE:UTC",
+                "BEGIN:VEVENT",
+                'UID:=HYPERLINK("http://evil.invalid")',
+                "DTSTART:20260302T100000Z",
+                "DTEND:20260302T110000Z",
+                "RRULE:FREQ=DAILY;COUNT=2",
+                "SUMMARY:=CMD|' /C calc'!A0 | PipeTest",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        cal = parse_ics_content(ics, "inj.ics")
+        rep = analyze_calendars([cal], AuditConfig(timezone_name="UTC", workdays=(6, 0, 1, 2, 3)))
+        csv_lines = export_csv_series(rep).splitlines()
+        self.assertEqual(len(csv_lines), 2)
+        self.assertTrue(csv_lines[1].startswith("\"'=HYPERLINK"))
+        self.assertIn(",'=CMD", csv_lines[1])
+
+        md_out = export_markdown_audit(rep)
+        series_row = [line for line in md_out.splitlines() if "PipeTest" in line]
+        self.assertTrue(series_row)
+        self.assertIn("\\|", series_row[0])
+
+        svg_heat = render_heatmap_svg(rep)
+        self.assertEqual(svg_heat.count('stroke-dasharray="4 3"'), 2)
 
     def test_cli_subcommands_and_exit_codes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -467,6 +883,12 @@ class TestRenderingSecurityAndCli(unittest.TestCase):
                 # Missing file -> exit 1
                 rc_missing = cli_main(["audit", str(out_dir / "nonexistent.ics")])
                 self.assertEqual(rc_missing, 1)
+
+                # Corrupt gzip -> exit 1 (no unhandled traceback)
+                corrupt_gz = out_dir / "bad.ics.gz"
+                corrupt_gz.write_bytes(b"\x1f\x8b\x08\x00invalid_gzip")
+                rc_corrupt = cli_main(["audit", str(corrupt_gz)])
+                self.assertEqual(rc_corrupt, 1)
 
             bundle = out_dir / "bundle"
             self.assertTrue((bundle / "fragmented_burnout_week_xray_studio.html").exists())

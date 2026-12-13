@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import Any
 
 
@@ -41,6 +41,7 @@ class RawEvent:
     organizer_name: str
     attendees: list[Attendee] = field(default_factory=list)
     rrule: str = ""
+    rdates: list[datetime] = field(default_factory=list)
     exdates: list[datetime] = field(default_factory=list)
     recurrence_id: datetime | None = None
     calendar_source: str = ""
@@ -305,6 +306,7 @@ class AuditReport:
     weekday_meeting_hours: dict[str, float]
     weekday_deep_hours: dict[str, float]
     parse_warnings: list[str] = field(default_factory=list)
+    tzinfo_obj: tzinfo | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {

@@ -32,7 +32,7 @@
 ## Why Individuals, Teams & AI Agents Use TimePrism
 
 - **100% Local Privacy**: Never upload personal or corporate calendars containing coworker emails, confidential meeting titles, or Zoom passcodes to third-party web dashboards.
-- **Zero External Dependencies**: Pure Python 3.9+ standard library (`pip install` not required). Handles `VTIMEZONE`, Windows Outlook TZIDs, IANA timezones, DST shifts, `RRULE` recurrences, `EXDATE`, and `RECURRENCE-ID` overrides out of the box.
+- **Zero External Dependencies**: Pure Python 3.9+ standard library (`pip install` not required). Handles `VTIMEZONE`, Windows Outlook TZIDs, IANA timezones, DST shifts, `RRULE` recurrences (`BYSETPOS`, `WKST`, `BYDAY`+`BYMONTHDAY`), `RDATE`, `EXDATE`, and `RECURRENCE-ID` overrides out of the box.
 - **Tangible Schedule Defense**: Goes beyond passive charts by outputting an importable `focus_shield.ics` that immediately blocks off surviving deep-work windows, midday lunch breaks, and decompression buffers.
 
 ---

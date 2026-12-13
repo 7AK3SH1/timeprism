@@ -83,10 +83,11 @@ For every configured workday across `[work_start, work_end]` (default `09:00`--`
 
 `scripts/sanitizer.py` preserves valid RFC 5545 syntax (`VTIMEZONE`, `RRULE`, `EXDATE`, `DTSTART`, `DTEND`, `STATUS`, `TRANSP`, `PARTSTAT`, 75-octet folding) while deterministically scrubbing:
 
-- `ATTENDEE` and `ORGANIZER` addresses -> `person-<8-char-sha256>@redacted.invalid` and `CN=Person-<hash>` (preserving recurring participant graphs without exposing real identities).
-- Video conference join URLs (Zoom, Google Meet, Microsoft Teams, Webex, Whereby, GoToMeeting, BlueJeans, Chime) -> `[MEETING_LINK_REDACTED:<hash>]`.
-- Query secret parameters (`pwd`, `passcode`, `pin`, `token`, `auth`, `sig`, `secret`), passcode lines, meeting IDs, dial-in phone numbers, and inline emails inside `SUMMARY`, `DESCRIPTION`, and `LOCATION`.
-- Optional `--redact-titles` replaces every `SUMMARY` with a deterministic work category (`Focus Block`, `1:1 Sync`, `Standup / Ceremony`, `Review / Planning`, `External / Client`, `Interview / Recruiting`, `All-Hands / Org`, `General Meeting`) and replaces `DESCRIPTION` with `[STRIPPED_BY_TIMEPRISM]`.
+- `ATTENDEE`, `ORGANIZER`, and `X-MS-OLK-SENDER` addresses (plus `CN`, `EMAIL`, `SENT-BY`, `DELEGATED-TO`, `DELEGATED-FROM`, `DIR` parameters and `VALARM` recipients) -> `person-<8-char-sha256>@redacted.invalid` and `CN=Person-<hash>` (preserving recurring participant graphs without exposing real identities).
+- Video conference join URLs (Zoom, ZoomGov, Google Meet, Jitsi, Microsoft Teams, Webex, Whereby, GoToMeeting, BlueJeans, Chime, Slack Huddles, RingCentral) and Outlook/Teams properties (`X-MICROSOFT-SKYPETEAMSMEETINGURL`, `X-MICROSOFT-ONLINE-MEETING-INFO`, `X-GOOGLE-CONFERENCE`, `CONFERENCE`, `ATTACH`) -> `[MEETING_LINK_REDACTED:<hash>]` / `[ATTACHMENT_REDACTED:<hash>]`.
+- Query secret parameters (`pwd`, `passcode`, `pin`, `token`, `auth`, `sig`, `secret`), passcode lines (including Outlook HTML `X-ALT-DESC`), meeting IDs, international/US dial-in phone numbers, and inline emails inside `SUMMARY`, `DESCRIPTION`, `X-ALT-DESC`, `COMMENT`, `CONTACT`, `LOCATION`, `X-WR-CALDESC`, and `VALARM`.
+- Optional `--strip-locations` redacts `LOCATION`, `GEO`, and Apple `X-APPLE-STRUCTURED-LOCATION` (`X-ADDRESS`, `X-TITLE`, coordinates).
+- Optional `--redact-titles` replaces every `SUMMARY` with a deterministic work category (`Focus Block`, `1:1 Sync`, `Standup / Ceremony`, `Review / Planning`, `External / Client`, `Interview / Recruiting`, `All-Hands / Org`, `General Meeting`) and strips `DESCRIPTION`, `X-ALT-DESC`, `COMMENT`, `CONTACT`, and `X-WR-CALDESC` to `[STRIPPED_BY_TIMEPRISM]`.
 
 ---
 
@@ -98,4 +99,4 @@ For every workday in the audited window, `scripts/reclaim.py` synthesizes a non-
 2. **Deep-Work Shields (90m--180m)**: Placed on 15-minute boundaries inside surviving `DEEP_WORK` windows according to `--prefer morning | afternoon | balanced`, up to `--target-deep-hours` per day.
 3. **Recovery Buffers (15m)**: Placed immediately after any continuous meeting block of `>= 90m` when open space permits.
 
-Generated shield blocks never overlap existing meetings or each other and import directly into Google Calendar, Outlook, and Apple Calendar.
+Generated shield blocks never overlap existing meetings, existing focus/lunch holds, all-day `OPAQUE` out-of-office days, or each other, emit `X-MICROSOFT-CDO-BUSYSTATUS:BUSY`, and import directly into Google Calendar, Outlook, and Apple Calendar.
